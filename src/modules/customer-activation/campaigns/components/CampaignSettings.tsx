@@ -152,7 +152,7 @@ function CampaignRowMenu({
                     className={hasPage ? undefined : "text-muted-foreground"}
                 >
                     <Link
-                        href={`/customer-activation/referrals/referral-campaigns/${campaign.campaign_id}/content`}
+                        href={`/customer-activation/campaigns/${campaign.campaign_id}/content`}
                     >
                         Edit content
                     </Link>
@@ -507,7 +507,7 @@ export function CampaignSettings() {
                                                             asChild
                                                         >
                                                             <Link
-                                                                href={`/customer-activation/referrals/referral-campaigns/${campaign.campaign_id}/content`}
+                                                                href={`/customer-activation/campaigns/${campaign.campaign_id}/content`}
                                                             >
                                                                 Edit content
                                                             </Link>

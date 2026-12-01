@@ -5,7 +5,7 @@ import { COOKIE_NAME } from "@/lib/auth-utils";
 import {
     listWebsites,
     CampaignServiceError,
-} from "@/modules/customer-activation/referrals/referral-campaigns/services/campaign-service";
+} from "@/modules/customer-activation/campaigns/services/campaign-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +29,7 @@ export async function GET() {
             meta: { total: sites.length },
         });
     } catch (error) {
-        console.error("[referrals/referral-campaigns/websites] GET failed:", error);
+        console.error("[campaigns/websites] GET failed:", error);
         const status = error instanceof CampaignServiceError ? error.status : 500;
         const message =
             error instanceof CampaignServiceError ? error.message : "Could not load websites";

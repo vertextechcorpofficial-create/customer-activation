@@ -2,11 +2,11 @@ import type { Campaign, CampaignCreate, CampaignUpdate } from "../types/campaign
 import type { CampaignDoc } from "../designer/schema";
 
 /**
- * Client-safe wrappers around `/api/customer-activation/referrals/referral-campaigns`.
+ * Client-safe wrappers around `/api/customer-activation/campaigns`.
  * No Directus access here — the API routes own all server I/O.
  */
 
-const BASE = "/api/customer-activation/referrals/referral-campaigns";
+const BASE = "/api/customer-activation/campaigns";
 
 interface Envelope<T> {
     success: boolean;

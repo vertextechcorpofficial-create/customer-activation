@@ -24,7 +24,7 @@ function toMessage(error: unknown): string {
 /**
  * Current page rows only for a manual-mode table. `campaigns` never holds the
  * whole collection — every pagination, search, or filter change refetches the
- * page from `/api/customer-activation/referrals/referral-campaigns`.
+ * page from `/api/customer-activation/campaigns`.
  */
 export function useCampaigns() {
     const [campaigns, setCampaigns] = useState<Campaign[]>([]);

@@ -273,7 +273,7 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                     <div className="flex items-center gap-2">
                         <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
                         <Button size="sm" asChild>
-                            <Link href="/customer-activation/referrals/referral-campaigns">Back to campaigns</Link>
+                            <Link href="/customer-activation/campaigns">Back to campaigns</Link>
                         </Button>
                     </div>
                 </div>
@@ -311,7 +311,7 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                         if (!confirmDiscard()) e.preventDefault();
                     }}
                 >
-                    <Link href="/customer-activation/referrals/referral-campaigns"><ArrowLeft /></Link>
+                    <Link href="/customer-activation/campaigns"><ArrowLeft /></Link>
                 </Button>
                 <span className="max-w-32 truncate px-2 text-sm font-medium sm:max-w-56" title={campaignTitle}>{campaignTitle}</span>
                 <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline" title={campaignCode}>{campaignCode}</span>

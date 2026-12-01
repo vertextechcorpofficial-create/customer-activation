@@ -5,7 +5,7 @@
  * telemarketing-products module owns an identical copy.
  */
 
-const BASE = "/api/customer-activation/referrals/referral-campaigns/websites";
+const BASE = "/api/customer-activation/campaigns/websites";
 
 export interface ReferralWebsite {
     website_id: number;

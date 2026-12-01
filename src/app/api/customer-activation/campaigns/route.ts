@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { COOKIE_NAME, decodeJwtPayload } from "@/lib/auth-utils";
-import { CampaignCreateSchema } from "@/modules/customer-activation/referrals/referral-campaigns/types/campaign.schema";
+import { CampaignCreateSchema } from "@/modules/customer-activation/campaigns/types/campaign.schema";
 import {
     createCampaign,
     listCampaigns,
     CampaignServiceError,
-} from "@/modules/customer-activation/referrals/referral-campaigns/services/campaign-service";
+} from "@/modules/customer-activation/campaigns/services/campaign-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,7 +79,7 @@ export async function GET(request: Request) {
             },
         });
     } catch (error) {
-        console.error("[referrals/referral-campaigns] GET failed:", error);
+        console.error("[campaigns] GET failed:", error);
         const status = error instanceof CampaignServiceError ? error.status : 500;
         const message =
             error instanceof CampaignServiceError ? error.message : "Could not load campaigns";
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
         const campaign = await createCampaign(parsed.data, actorId(token));
         return NextResponse.json({ success: true, data: campaign }, { status: 201 });
     } catch (error) {
-        console.error("[referrals/referral-campaigns] POST failed:", error);
+        console.error("[campaigns] POST failed:", error);
         const status = error instanceof CampaignServiceError ? error.status : 500;
         const message =
             error instanceof CampaignServiceError ? error.message : "Could not create the campaign";

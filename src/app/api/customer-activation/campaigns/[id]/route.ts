@@ -2,18 +2,18 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { COOKIE_NAME, decodeJwtPayload } from "@/lib/auth-utils";
-import { CampaignUpdateSchema } from "@/modules/customer-activation/referrals/referral-campaigns/types/campaign.schema";
+import { CampaignUpdateSchema } from "@/modules/customer-activation/campaigns/types/campaign.schema";
 import {
     campaignDocSchema,
     formatCampaignIssues,
     type CampaignDoc,
-} from "@/modules/customer-activation/referrals/referral-campaigns/designer/schema";
+} from "@/modules/customer-activation/campaigns/designer/schema";
 import {
     CampaignServiceError,
     getCampaign,
     updateCampaign,
     writeCampaignContent,
-} from "@/modules/customer-activation/referrals/referral-campaigns/services/campaign-service";
+} from "@/modules/customer-activation/campaigns/services/campaign-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,7 +52,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
         const campaign = await getCampaign(id);
         return NextResponse.json({ success: true, data: campaign });
     } catch (error) {
-        console.error("[referrals/referral-campaigns] GET failed:", error);
+        console.error("[campaigns] GET failed:", error);
         const status = error instanceof CampaignServiceError ? error.status : 500;
         const message =
             error instanceof CampaignServiceError ? error.message : "Could not load the campaign";
@@ -120,7 +120,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
             );
             return NextResponse.json({ success: true, data: campaign });
         } catch (error) {
-            console.error("[referrals/referral-campaigns] PATCH content failed:", error);
+            console.error("[campaigns] PATCH content failed:", error);
             const status = error instanceof CampaignServiceError ? error.status : 500;
             const message =
                 error instanceof CampaignServiceError ? error.message : "Could not save the content";
@@ -156,7 +156,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
         const campaign = await updateCampaign(id, parsed.data, actorId(token));
         return NextResponse.json({ success: true, data: campaign });
     } catch (error) {
-        console.error("[referrals/referral-campaigns] PATCH failed:", error);
+        console.error("[campaigns] PATCH failed:", error);
         const status = error instanceof CampaignServiceError ? error.status : 500;
         const message =
             error instanceof CampaignServiceError ? error.message : "Could not update the campaign";
