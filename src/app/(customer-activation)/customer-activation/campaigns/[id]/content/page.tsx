@@ -46,7 +46,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b shadow-sm bg-background sm:h-16 overflow-hidden">
+            <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b bg-background overflow-hidden">
                 <div className="flex h-full min-w-0 items-center gap-2 px-3 sm:px-4 overflow-hidden">
                     <SidebarTrigger className="-ml-1 shrink-0" />
 
@@ -85,7 +85,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 </div>
             </header>
 
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2 sm:p-4">
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <CampaignEditor campaignId={campaignId} />
             </main>
         </div>

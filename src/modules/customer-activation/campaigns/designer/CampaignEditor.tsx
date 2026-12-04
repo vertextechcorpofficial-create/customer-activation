@@ -1,9 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Loader2, Redo2, Save, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +30,7 @@ import { CampaignLayersPanel } from "./CampaignLayersPanel";
 import { CampaignPropertyPanel } from "./CampaignPropertyPanel";
 import {
     ContentSaveError,
-    getCampaigns,
+    getCampaign,
     updateCampaignContent,
 } from "../providers/campaign-provider";
 
@@ -70,6 +81,7 @@ function CanvasHeightField({ value, onCommit }: { readonly value: number; readon
 }
 
 export function CampaignEditor({ campaignId }: { readonly campaignId: number }) {
+    const router = useRouter();
     const [store] = useState(() => createCampaignDocStore());
     const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -78,6 +90,7 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
     const [storedInvalid, setStoredInvalid] = useState<string[]>([]);
     const [savedVersion, setSavedVersion] = useState<number | null>(null);
     const [saving, setSaving] = useState(false);
+    const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
     const [inspectorTab, setInspectorTab] = useState<CampaignInspectorTab>("props");
     const [mobileTab, setMobileTab] = useState<CampaignMobileTab>("canvas");
 
@@ -98,8 +111,7 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
         setStatus("loading");
         setLoadError(null);
         try {
-            const campaigns = await getCampaigns();
-            const row = campaigns.find((c) => c.campaign_id === campaignId) ?? null;
+            const row = await getCampaign(campaignId);
             if (!row) {
                 setLoadError("No campaign found for this id.");
                 setStatus("error");
@@ -144,10 +156,13 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
         return () => window.removeEventListener("beforeunload", onBeforeUnload);
     }, [dirty, status]);
 
-    const confirmDiscard = useCallback(() => {
-        if (!dirty) return true;
-        return window.confirm("Discard unsaved canvas changes?");
-    }, [dirty]);
+    const handleBackClick = useCallback(() => {
+        if (dirty) {
+            setConfirmLeaveOpen(true);
+            return;
+        }
+        router.push("/customer-activation/campaigns");
+    }, [dirty, router]);
 
     const overflowIds = Object.values(nodes)
         .filter((node) => node.x < 0 || node.y < 0 || node.x + node.w > CAMPAIGN_CANVAS.width || node.y + node.h > canvasHeight)
@@ -173,9 +188,11 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
         setSaving(true);
         try {
             const row = await updateCampaignContent(campaignId, parsed.data);
-            const campaigns = await getCampaigns();
-            const verify = campaigns.find((c) => c.campaign_id === campaignId) ?? null;
-            const verified = verify !== null && normaliseContentJson(verify.content_json) === normaliseContentJson(row.content_json ?? parsed.data);
+            const verify = await getCampaign(campaignId);
+            const verified =
+                verify !== null &&
+                normaliseContentJson(verify.content_json) ===
+                    normaliseContentJson(row.content_json ?? parsed.data);
             if (!verified) {
                 toast.error("Save verification failed — please reload and try again.");
                 return;
@@ -283,9 +300,41 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
 
     const inspector = (
         <div className="flex min-h-0 w-full flex-1 flex-col">
-            <div aria-label="Inspector" className="flex shrink-0 items-center gap-1 border-b p-2" role="tablist">
-                <Button aria-selected={inspectorTab === "props"} role="tab" className="flex-1" size="sm" variant={inspectorTab === "props" ? "secondary" : "ghost"} onClick={() => setInspectorTab("props")}>Properties</Button>
-                <Button aria-selected={inspectorTab === "layers"} role="tab" className="flex-1" size="sm" variant={inspectorTab === "layers" ? "secondary" : "ghost"} onClick={() => setInspectorTab("layers")}>Layers</Button>
+            <div className="shrink-0 border-b p-2">
+                <div
+                    aria-label="Inspector"
+                    role="tablist"
+                    className="grid grid-cols-2 gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+                >
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={inspectorTab === "props"}
+                        onClick={() => setInspectorTab("props")}
+                        className={cn(
+                            "h-7 rounded-md text-xs font-medium transition-colors",
+                            inspectorTab === "props"
+                                ? "bg-background text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                        )}
+                    >
+                        Properties
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={inspectorTab === "layers"}
+                        onClick={() => setInspectorTab("layers")}
+                        className={cn(
+                            "h-7 rounded-md text-xs font-medium transition-colors",
+                            inspectorTab === "layers"
+                                ? "bg-background text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                        )}
+                    >
+                        Layers
+                    </button>
+                </div>
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {inspectorTab === "props" ? <CampaignPropertyPanel store={store} /> : <CampaignLayersPanel store={store} />}
@@ -303,50 +352,93 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
         <div className="flex h-full min-h-0 w-full flex-1 flex-col bg-background">
             <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-3">
                 <Button
+                    type="button"
                     aria-label="Back to campaigns"
-                    size="icon-sm"
+                    size="sm"
                     variant="ghost"
-                    asChild
-                    onClick={(e) => {
-                        if (!confirmDiscard()) e.preventDefault();
-                    }}
+                    className="-ml-1 h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    onClick={handleBackClick}
                 >
-                    <Link href="/customer-activation/campaigns"><ArrowLeft /></Link>
+                    <ArrowLeft className="size-3.5" aria-hidden />
+                    <span className="hidden sm:inline">Back</span>
                 </Button>
-                <span className="max-w-32 truncate px-2 text-sm font-medium sm:max-w-56" title={campaignTitle}>{campaignTitle}</span>
-                <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline" title={campaignCode}>{campaignCode}</span>
-                <span aria-live="polite" className="hidden shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
+                <span className="h-4 w-px bg-border" aria-hidden />
+                <span className="max-w-36 truncate text-sm font-semibold sm:max-w-60" title={campaignTitle}>
+                    {campaignTitle}
+                </span>
+                <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground sm:inline" title={campaignCode}>
+                    {campaignCode}
+                </span>
+                <span
+                    aria-live="polite"
+                    className={cn(
+                        "hidden shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium sm:inline-flex",
+                        dirty
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                            : "border-border/70 bg-muted/40 text-muted-foreground",
+                    )}
+                >
+                    <span
+                        aria-hidden
+                        className={cn(
+                            "size-1.5 rounded-full",
+                            saving
+                                ? "animate-pulse bg-primary"
+                                : dirty
+                                  ? "bg-amber-500"
+                                  : "bg-emerald-500",
+                        )}
+                    />
                     {saving ? "Saving…" : dirty ? "Unsaved" : "Saved"}
                 </span>
-                <div className="flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2">
-                    <Button aria-label="Undo" disabled={pastCount === 0} size="icon-sm" variant="ghost" onClick={() => undo()}><Undo2 /></Button>
-                    <Button aria-label="Redo" disabled={futureCount === 0} size="icon-sm" variant="ghost" onClick={() => redo()}><Redo2 /></Button>
-                    <Button aria-label="Zoom out" disabled={zoom <= CAMPAIGN_ZOOM_MIN} size="icon-sm" variant="ghost" onClick={() => setViewport({ zoom: clampCampaignZoom(zoom - CAMPAIGN_ZOOM_STEP) })}><ZoomOut /></Button>
+                <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+                    <div className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5">
+                        <Button aria-label="Undo" title="Undo" disabled={pastCount === 0} size="icon-sm" variant="ghost" className="size-7" onClick={() => undo()}>
+                            <Undo2 className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button aria-label="Redo" title="Redo" disabled={futureCount === 0} size="icon-sm" variant="ghost" className="size-7" onClick={() => redo()}>
+                            <Redo2 className="size-3.5" aria-hidden />
+                        </Button>
+                    </div>
+                    <div className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5">
+                        <Button aria-label="Zoom out" title="Zoom out" disabled={zoom <= CAMPAIGN_ZOOM_MIN} size="icon-sm" variant="ghost" className="size-7" onClick={() => setViewport({ zoom: clampCampaignZoom(zoom - CAMPAIGN_ZOOM_STEP) })}>
+                            <ZoomOut className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button
+                            aria-label={`${zoomPercent}%, activate to reset to 100 percent`}
+                            aria-live="polite"
+                            className="hidden h-7 w-11 px-1 text-xs tabular-nums sm:inline-flex"
+                            size="sm"
+                            title="Reset zoom to 100%"
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setViewport({ zoom: 1 })}
+                        >
+                            {zoomPercent}%
+                        </Button>
+                        <Button aria-label="Zoom in" title="Zoom in" disabled={zoom >= CAMPAIGN_ZOOM_MAX} size="icon-sm" variant="ghost" className="size-7" onClick={() => setViewport({ zoom: clampCampaignZoom(zoom + CAMPAIGN_ZOOM_STEP) })}>
+                            <ZoomIn className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button
+                            aria-label="Fit canvas width"
+                            className="h-7 px-2 text-xs"
+                            size="sm"
+                            type="button"
+                            variant="ghost"
+                            onClick={handleZoomFit}
+                        >
+                            Fit
+                        </Button>
+                    </div>
                     <Button
-                        aria-label={`${zoomPercent}%, activate to reset to 100 percent`}
-                        aria-live="polite"
-                        className="hidden w-11 px-1 text-xs tabular-nums sm:inline-flex"
+                        aria-label="Save campaign canvas"
+                        title="Save (Ctrl+S)"
+                        className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+                        disabled={saving}
                         size="sm"
-                        title="Reset zoom to 100%"
-                        type="button"
-                        variant="ghost"
-                        onClick={() => setViewport({ zoom: 1 })}
+                        onClick={() => void handleSave()}
                     >
-                        {zoomPercent}%
-                    </Button>
-                    <Button aria-label="Zoom in" disabled={zoom >= CAMPAIGN_ZOOM_MAX} size="icon-sm" variant="ghost" onClick={() => setViewport({ zoom: clampCampaignZoom(zoom + CAMPAIGN_ZOOM_STEP) })}><ZoomIn /></Button>
-                    <Button
-                        aria-label="Fit canvas width"
-                        className="px-2 text-xs"
-                        size="sm"
-                        type="button"
-                        variant="ghost"
-                        onClick={handleZoomFit}
-                    >
-                        Fit
-                    </Button>
-                    <Button aria-label="Save campaign canvas" className="shrink-0 max-sm:px-2" disabled={saving} size="sm" onClick={() => void handleSave()}>
-                        {saving ? <Loader2 className="animate-spin" /> : <Save />}
+                        {saving ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Save className="size-3.5" aria-hidden />}
                         <span className="hidden min-[400px]:inline">{saving ? "Saving…" : "Save"}</span>
                     </Button>
                 </div>
@@ -407,6 +499,27 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                     {inspector}
                 </div>
             </div>
+
+            <AlertDialog open={confirmLeaveOpen} onOpenChange={setConfirmLeaveOpen}>
+                <AlertDialogContent size="sm" className="w-[95vw] rounded-2xl">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            You have unsaved canvas edits on &ldquo;{campaignTitle}&rdquo;. Leaving
+                            now will discard them.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Stay</AlertDialogCancel>
+                        <AlertDialogAction
+                            variant="destructive"
+                            onClick={() => router.push("/customer-activation/campaigns")}
+                        >
+                            Discard &amp; leave
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

@@ -35,6 +35,10 @@ export function getCampaigns(): Promise<Campaign[]> {
     return request<Campaign[]>(BASE);
 }
 
+export function getCampaign(campaignId: number): Promise<Campaign> {
+    return request<Campaign>(`${BASE}/${campaignId}`);
+}
+
 export interface CampaignPageQuery {
     /** 1-based page number. */
     page: number;
