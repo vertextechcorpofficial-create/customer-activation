@@ -23,6 +23,7 @@ export interface PoolQueryParams {
   page?: number;
   limit?: number;
   includeClosed?: boolean;
+  includeCold?: boolean;
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -43,6 +44,7 @@ function poolQs(params: PoolQueryParams): string {
   if (params.stageId !== undefined && params.stageId !== null) search.set("stageId", String(params.stageId));
   if (params.productId !== undefined && params.productId !== null) search.set("productId", String(params.productId));
   if (params.includeClosed) search.set("includeClosed", "1");
+  if (params.includeCold) search.set("includeCold", "1");
   if (params.sort) search.set("sort", params.sort);
   if (params.page !== undefined) search.set("page", String(params.page));
   if (params.limit !== undefined) search.set("limit", String(params.limit));

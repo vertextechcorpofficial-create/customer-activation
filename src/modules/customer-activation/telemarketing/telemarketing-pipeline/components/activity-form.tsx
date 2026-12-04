@@ -71,17 +71,17 @@ export function ActivityForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className={kind === "note" ? "space-y-2 sm:col-span-2" : "space-y-2"}>
-          <Label htmlFor="activity-kind">
+    <form onSubmit={handleSubmit} className="space-y-3.5">
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className={kind === "note" ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}>
+          <Label htmlFor="activity-kind" className="text-xs">
             Type <span className="text-destructive">*</span>
           </Label>
           <Select value={kind} onValueChange={handleKindChange}>
-            <SelectTrigger id="activity-kind" className="w-full">
+            <SelectTrigger id="activity-kind" className="h-9 w-full">
               <SelectValue placeholder="Select type" />
             </SelectTrigger>
-            <SelectContent className="max-h-60">
+            <SelectContent className="max-h-80">
               {ACTIVITY_KINDS.map((option) => (
                 <SelectItem key={option} value={option} className="capitalize">
                   {option}
@@ -92,15 +92,15 @@ export function ActivityForm({
         </div>
 
         {kind !== "note" ? (
-          <div className="space-y-2">
-            <Label htmlFor="activity-outcome">
+          <div className="space-y-1.5">
+            <Label htmlFor="activity-outcome" className="text-xs">
               Outcome <span className="text-destructive">*</span>
             </Label>
             <Select value={outcome} onValueChange={setOutcome}>
-              <SelectTrigger id="activity-outcome" className="w-full">
+              <SelectTrigger id="activity-outcome" className="h-9 w-full">
                 <SelectValue placeholder="Select outcome" />
               </SelectTrigger>
-              <SelectContent className="max-h-60">
+              <SelectContent className="max-h-80">
                 {ACTIVITY_OUTCOMES.map((option) => (
                   <SelectItem key={option} value={option} className="capitalize">
                     {option.replace(/_/g, " ")}
@@ -113,21 +113,21 @@ export function ActivityForm({
         ) : null}
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="activity-notes">Notes</Label>
+      <div className="space-y-1.5">
+        <Label htmlFor="activity-notes" className="text-xs">Notes</Label>
         <Textarea
           id="activity-notes"
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="What happened?"
-          className="resize-none min-h-[100px]"
+          className="min-h-[92px] resize-none"
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="activity-duration">Duration (minutes)</Label>
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="activity-duration" className="text-xs">Duration (minutes)</Label>
           <Input
             id="activity-duration"
             type="number"
@@ -135,22 +135,24 @@ export function ActivityForm({
             value={duration}
             onChange={(e) => setDuration(e.target.value)}
             placeholder="0"
+            className="h-9 tabular-nums"
           />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="activity-occurred-at">Occurred at</Label>
+        <div className="space-y-1.5">
+          <Label htmlFor="activity-occurred-at" className="text-xs">Occurred at</Label>
           <Input
             id="activity-occurred-at"
             type="datetime-local"
             value={occurredAt}
             onChange={(e) => setOccurredAt(e.target.value)}
+            className="h-9"
           />
         </div>
       </div>
 
-      <Button type="submit" disabled={isPending || needsOutcome}>
-        {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-        {isPending ? "Logging..." : "Log activity"}
+      <Button type="submit" size="sm" className="h-8 gap-1.5 px-3 text-xs" disabled={isPending || needsOutcome}>
+        {isPending ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+        {isPending ? "Logging…" : "Log activity"}
       </Button>
     </form>
   );

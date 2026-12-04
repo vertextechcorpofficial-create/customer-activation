@@ -1,3 +1,5 @@
+import { cn } from "@/lib/utils";
+
 export interface DonutSegment {
   label: string;
   value: number;
@@ -21,8 +23,8 @@ export function DonutChart({
   segments,
   total,
   label = "total touches",
-  size = 244,
-  strokeWidth = 32,
+  size = 188,
+  strokeWidth = 24,
   className = "",
 }: DonutChartProps) {
   const sum = segments.reduce((acc, s) => acc + s.value, 0);
@@ -52,12 +54,14 @@ export function DonutChart({
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center ${className}`}
+      className={cn("relative inline-flex items-center justify-center", className)}
       style={{ width: size, height: size }}
       role="img"
       aria-label={`${total ?? sum} ${label}`}
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        {/* Subtle neutral track underneath */}
+        <circle {...circleProps} className="stroke-muted/50" />
         {/* Start at 12 o'clock and go clockwise */}
         <g transform={`rotate(-90 ${center} ${center})`}>
           {/* Pass 1: flat-ended bodies, perfectly flush, no overlap */}
@@ -74,9 +78,7 @@ export function DonutChart({
             </circle>
           ))}
 
-          {/* Pass 2: one rounded cap at the END of every segment.
-              It bulges into the start of the next segment, so each segment
-              has a rounded end and a matching concave start (no double ends). */}
+          {/* Pass 2: one rounded cap at the END of every segment */}
           {arcs.map((arc) => {
             const angle = (arc.end / circumference) * 2 * Math.PI;
             const x = center + radius * Math.cos(angle);
@@ -96,11 +98,11 @@ export function DonutChart({
       </svg>
 
       {/* Center label */}
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-5xl font-bold leading-none text-foreground">
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+        <span className="text-3xl font-semibold leading-none tracking-tight text-foreground tabular-nums">
           {total ?? sum}
         </span>
-        <span className="mt-1 text-xl text-muted-foreground">
+        <span className="mt-1 text-[11px] font-medium text-muted-foreground">
           {label}
         </span>
       </div>

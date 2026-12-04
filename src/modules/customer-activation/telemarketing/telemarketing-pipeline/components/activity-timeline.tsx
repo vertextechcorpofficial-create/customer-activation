@@ -6,13 +6,17 @@ import { StatusPill, type Tone } from "./status-pill";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, formatDateTime } from "@/lib/utils";
 import {
+  Download,
+  ExternalLink,
   Mail,
   MapPin,
+  Paperclip,
   Phone,
   StickyNote,
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { proofDownloadUrl, proofPreviewUrl } from "../providers/proof-provider";
 
 const KIND_ICON: Record<Activity["kind"], LucideIcon> = {
   call: Phone,
@@ -108,6 +112,28 @@ export function ActivityTimeline({
 
             {activity.notes ? (
               <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{activity.notes}</p>
+            ) : null}
+
+            {activity.proof_file_id ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <a
+                  href={proofPreviewUrl(activity.proof_file_id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-foreground hover:bg-muted"
+                >
+                  <Paperclip className="size-3.5" aria-hidden />
+                  View proof
+                  <ExternalLink className="size-3 text-muted-foreground" aria-hidden />
+                </a>
+                <a
+                  href={proofDownloadUrl(activity.proof_file_id)}
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <Download className="size-3.5" aria-hidden />
+                  Download
+                </a>
+              </div>
             ) : null}
 
             <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

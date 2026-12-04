@@ -83,6 +83,12 @@ export async function POST(req: NextRequest) {
     if (e instanceof Error && e.message === "LEAD_NOT_FOUND") {
       return NextResponse.json({ success: false, message: "Lead not found" }, { status: 404 });
     }
+    if (e instanceof Error && e.message === "LEAD_LOCKED") {
+      return NextResponse.json(
+        { success: false, message: "Closed leads are locked and cannot accept new activities" },
+        { status: 409 },
+      );
+    }
     console.error("[pipeline/activities POST]", e);
     return NextResponse.json({ success: false, message: "Failed to log activity" }, { status: 500 });
   }

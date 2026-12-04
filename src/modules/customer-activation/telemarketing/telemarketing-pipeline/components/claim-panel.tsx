@@ -34,13 +34,21 @@ function formatClaimedAt(value: string): string {
 }
 
 /** Who is working this lead — claim or release it for the signed-in agent. */
-export function ClaimPanel({ leadId }: { leadId: number }) {
+export function ClaimPanel({
+  leadId,
+  lockedReason,
+}: {
+  leadId: number;
+  lockedReason?: string | null;
+}) {
   const { agentId, claimants, isLoading, error, refresh, claim, release } = useClaims(leadId);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const mine = agentId !== null && claimants.some((c) => c.agent_id === agentId);
+  const locked = Boolean(lockedReason);
 
   const handleToggle = async () => {
+    if (locked) return;
     setIsSubmitting(true);
     try {
       await (mine ? release() : claim());
@@ -50,61 +58,66 @@ export function ClaimPanel({ leadId }: { leadId: number }) {
   };
 
   return (
-    <Card className="border-border/70 bg-card shadow-none">
-      <CardHeader className="flex flex-row items-start justify-between gap-4">
+    <Card className="rounded-xl border border-border/60 bg-card shadow-xs">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 pb-3">
         <div className="space-y-1">
-          <h2 className="flex items-center gap-2 font-semibold leading-none">
+          <h2 className="flex items-center gap-2 text-sm font-semibold leading-none">
             Claim
             <StatusPill tone="neutral" className="rounded-full tabular-nums">
               {claimants.length}
             </StatusPill>
           </h2>
-          <CardDescription>
-            Several agents can work the same lead. Claiming never takes it out of the pool — only a
-            terminal stage does.
+          <CardDescription className="text-xs">
+            {lockedReason
+              ? lockedReason
+              : "Several agents can work the same lead. Claiming never takes it out of the pool — only a terminal stage does."}
           </CardDescription>
         </div>
-        <Button
-          variant={mine ? "outline" : "default"}
-          disabled={isLoading || isSubmitting}
-          onClick={handleToggle}
-          className="min-h-11 md:min-h-0"
-        >
-          {isSubmitting ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-          ) : mine ? (
-            <UserMinus className="size-4" aria-hidden />
-          ) : (
-            <UserPlus className="size-4" aria-hidden />
-          )}
-          {mine ? "Release" : "Claim"}
-        </Button>
+        {!locked ? (
+          <Button
+            type="button"
+            variant={mine ? "outline" : "default"}
+            size="sm"
+            disabled={isLoading || isSubmitting}
+            onClick={handleToggle}
+            className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+          >
+            {isSubmitting ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+            ) : mine ? (
+              <UserMinus className="size-3.5" aria-hidden />
+            ) : (
+              <UserPlus className="size-3.5" aria-hidden />
+            )}
+            {mine ? "Release" : "Claim"}
+          </Button>
+        ) : null}
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="space-y-3" aria-live="polite">
+          <div className="space-y-2.5" aria-live="polite">
             {[0, 1].map((i) => (
-              <Skeleton key={i} className="h-10 w-full" />
+              <Skeleton key={i} className="h-9 w-full" />
             ))}
           </div>
         ) : error ? (
           <div className="space-y-2">
-            <p className="text-sm text-destructive" role="alert">
+            <p className="text-xs text-destructive" role="alert">
               {error}
             </p>
-            <Button size="sm" variant="outline" onClick={() => void refresh()}>
-              <RefreshCw className="size-4" aria-hidden />
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 px-3 text-xs" onClick={() => void refresh()}>
+              <RefreshCw className="size-3.5" aria-hidden />
               Retry
             </Button>
           </div>
         ) : claimants.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Unclaimed — claim to start work.</p>
+          <p className="text-xs text-muted-foreground">Unclaimed — claim to start work.</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-border/60">
             {claimants.map((claimant) => {
               const isYou = claimant.agent_id === agentId;
               return (
-                <li key={claimant.agent_id} className="flex min-w-0 items-center gap-3 py-2">
+                <li key={claimant.agent_id} className="flex min-w-0 items-center gap-2.5 py-2">
                   <Avatar size="sm">
                     <AvatarFallback className="text-xs font-semibold">
                       {initials(claimant.display_name)}
@@ -113,7 +126,7 @@ export function ClaimPanel({ leadId }: { leadId: number }) {
                   <span className="min-w-0 flex-1 truncate text-sm" title={claimant.display_name}>
                     {claimant.display_name}
                   </span>
-                  {isYou && <StatusPill tone="info">you</StatusPill>}
+                  {isYou ? <StatusPill tone="info">you</StatusPill> : null}
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                     {formatClaimedAt(claimant.claimed_at)}
                   </span>

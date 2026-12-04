@@ -1,6 +1,6 @@
 "use client";
 
-import { Flame } from "lucide-react";
+import { ArrowDown, ArrowUp, Flame, Minus, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LeaderboardRow } from "../types/leaderboard.schema";
 
@@ -8,8 +8,8 @@ const pill =
   "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium whitespace-nowrap tabular-nums";
 
 /**
- * Rank movement: up = success ▲n, down = destructive ▼n, unchanged = muted
- * dash, no previous baseline = info NEW.
+ * Rank movement: up = success, down = destructive, unchanged = muted,
+ * no previous baseline = info NEW.
  */
 export function RankDeltaBadge({ row }: { row: LeaderboardRow }) {
   if (row.previous_rank === null) {
@@ -28,7 +28,8 @@ export function RankDeltaBadge({ row }: { row: LeaderboardRow }) {
         aria-label={`up ${row.rank_delta} ${row.rank_delta === 1 ? "rank" : "ranks"}`}
         className={cn(pill, "border-transparent bg-success/15 text-success")}
       >
-        <span aria-hidden>▲</span> {row.rank_delta}
+        <ArrowUp className="size-3 shrink-0" aria-hidden />
+        {row.rank_delta}
       </span>
     );
   }
@@ -39,7 +40,8 @@ export function RankDeltaBadge({ row }: { row: LeaderboardRow }) {
         aria-label={`down ${abs} ${abs === 1 ? "rank" : "ranks"}`}
         className={cn(pill, "border-transparent bg-destructive/15 text-destructive")}
       >
-        <span aria-hidden>▼</span> {abs}
+        <ArrowDown className="size-3 shrink-0" aria-hidden />
+        {abs}
       </span>
     );
   }
@@ -48,7 +50,7 @@ export function RankDeltaBadge({ row }: { row: LeaderboardRow }) {
       aria-label="rank unchanged"
       className={cn(pill, "border bg-muted text-muted-foreground")}
     >
-      <span aria-hidden>—</span>
+      <Minus className="size-3 shrink-0" aria-hidden />
     </span>
   );
 }
@@ -58,8 +60,7 @@ export function RankDeltaBadge({ row }: { row: LeaderboardRow }) {
  * grey/non-alarming). Ratio = score / previous_score, one decimal.
  */
 export function MomentumBadge({ row }: { row: LeaderboardRow }) {
-  const ratio =
-    row.previous_score > 0 ? row.score / row.previous_score : null;
+  const ratio = row.previous_score > 0 ? row.score / row.previous_score : null;
   const ratioText = ratio === null ? null : `${ratio.toFixed(1)}×`;
   switch (row.momentum) {
     case "accelerating":
@@ -72,7 +73,7 @@ export function MomentumBadge({ row }: { row: LeaderboardRow }) {
           }
           className={cn(pill, "border-transparent bg-success/15 text-success")}
         >
-          <span aria-hidden>↑</span>
+          <TrendingUp className="size-3 shrink-0" aria-hidden />
           {ratioText ?? "—"}
         </span>
       );
@@ -86,7 +87,7 @@ export function MomentumBadge({ row }: { row: LeaderboardRow }) {
           }
           className={cn(pill, "border bg-muted text-muted-foreground")}
         >
-          <span aria-hidden>↓</span>
+          <TrendingDown className="size-3 shrink-0" aria-hidden />
           {ratioText ?? "—"}
         </span>
       );
@@ -129,7 +130,7 @@ export function StreakBadge({ days }: { days: number }) {
             : "border bg-muted text-muted-foreground",
       )}
     >
-      <Flame className="size-3" aria-hidden />
+      <Flame className="size-3 shrink-0" aria-hidden />
       {days}d
     </span>
   );

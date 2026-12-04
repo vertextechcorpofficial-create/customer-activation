@@ -1,28 +1,52 @@
 "use server";
 
 /**
- * Pipeline board service â€” server-only (Server Action, called from `use-board`).
- * Per-stage lead windows: every active stage gets its own `limit`, so terminal
- * stages (Closed Won / Lost) render instead of being filtered out like the pool.
+ * Pipeline board service — server-only (Server Action, called from `use-board`).
+ * Per-stage lead windows with server-side search, product, claim-scope, and
+ * 3-month cold/inactive lead filtering.
  */
 
+import { cookies } from "next/headers";
+import { COOKIE_NAME } from "@/lib/auth-utils";
 import { dFetch } from "../utils/directus";
+import { resolveAgentId } from "./claim-service";
 import type { LeadAgent, LeadView, Stage } from "../types/pipeline.schema";
 
-/**
- * ponytail: stages are a small admin-managed dimension table — STAGE_CAP keeps
- * the read bounded (no limit=-1) while covering any realistic pipeline.
- */
 const STAGE_CAP = 100;
+
+export type BoardClaimScope = "all" | "mine" | "unclaimed";
+
+export interface BoardFilters {
+  perStageLimit?: number;
+  search?: string;
+  productId?: number;
+  claimScope?: BoardClaimScope;
+  includeCold?: boolean;
+}
 
 export interface BoardLead extends LeadView {
   claimant_count: number;
+  pending_target_stage_name?: string | null;
+  is_cold: boolean;
 }
 
 export interface BoardColumn {
   stage_id: number;
   leads: BoardLead[];
   total: number;
+}
+
+/** Explicit PHT timestamp 3 calendar months ago (`YYYY-MM-DD HH:mm:ss`). */
+function coldCutoffPht(): string {
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - 3);
+  return cutoff.toLocaleString("sv-SE", { timeZone: "Asia/Manila" });
+}
+
+function isLeadCold(lead: Pick<LeadView, "last_activity_at" | "updated_at" | "created_at">, cutoff: string): boolean {
+  const lastMoved = lead.last_activity_at || lead.updated_at || lead.created_at;
+  if (!lastMoved) return false;
+  return lastMoved < cutoff;
 }
 
 /** Unwrap a Directus body, turning its `errors` array into a thrown Error. */
@@ -36,26 +60,88 @@ function checked<T>(body: unknown, action: string): T {
 }
 
 /**
- * One lead window per active stage, newest first.
- * @param perStageLimit - Cards fetched per stage (server total still reported).
- * @returns One entry per active stage, in pipeline order.
+ * One lead window per active stage, newest first, honoring toolbar filters.
  */
 export async function listBoardLeads({
   perStageLimit = 50,
-}: {
-  perStageLimit?: number;
-} = {}): Promise<BoardColumn[]> {
+  search,
+  productId,
+  claimScope = "all",
+  includeCold = false,
+}: BoardFilters = {}): Promise<BoardColumn[]> {
   const limit = Math.min(100, Math.max(1, perStageLimit));
   const stageFilter = encodeURIComponent(JSON.stringify({ is_active: { _eq: 1 } }));
   const stages = checked<{ data: Stage[] }>(
-    await dFetch(`/items/telemarketing_stage?filter=${stageFilter}&sort=stage_order&limit=${STAGE_CAP}&fields=stage_id`),
+    await dFetch(`/items/telemarketing_stage?filter=${stageFilter}&sort=stage_order&limit=${STAGE_CAP}&fields=stage_id,stage_name`),
     "load stages",
   ).data;
   if (!stages || stages.length === 0) return [];
+  const stageNameById = new Map(stages.map((s) => [s.stage_id, s.stage_name]));
+
+  // Resolve claim-scope lead ID constraints once across all columns.
+  let myClaimedIds: number[] | null = null;
+  let allClaimedIds: number[] | null = null;
+  if (claimScope === "mine") {
+    const token = (await cookies()).get(COOKIE_NAME)?.value;
+    const agentId = token ? await resolveAgentId(token) : null;
+    if (agentId === null) {
+      return stages.map((stage) => ({ stage_id: stage.stage_id, leads: [], total: 0 }));
+    }
+    const claimFilter = encodeURIComponent(
+      JSON.stringify({ agent_id: { _eq: agentId }, released_at: { _null: true } }),
+    );
+    const rows = checked<{ data: Array<{ lead_id: number }> }>(
+      await dFetch(`/items/telemarketing_lead_agent?filter=${claimFilter}&limit=-1&fields=lead_id`),
+      "load agent claims",
+    ).data;
+    myClaimedIds = [...new Set((rows ?? []).map((r) => r.lead_id))];
+    if (myClaimedIds.length === 0) {
+      return stages.map((stage) => ({ stage_id: stage.stage_id, leads: [], total: 0 }));
+    }
+  } else if (claimScope === "unclaimed") {
+    const claimFilter = encodeURIComponent(JSON.stringify({ released_at: { _null: true } }));
+    const rows = checked<{ data: Array<{ lead_id: number }> }>(
+      await dFetch(`/items/telemarketing_lead_agent?filter=${claimFilter}&limit=-1&fields=lead_id`),
+      "load active claims",
+    ).data;
+    allClaimedIds = [...new Set((rows ?? []).map((r) => r.lead_id))];
+  }
+
+  const cutoff = coldCutoffPht();
+  const trimmedSearch = search?.trim();
 
   const pages = await Promise.all(
     stages.map(async (stage): Promise<{ stage_id: number; leads: LeadView[]; total: number }> => {
-      const filter = encodeURIComponent(JSON.stringify({ stage_id: { _eq: stage.stage_id } }));
+      const clauses: Record<string, unknown>[] = [{ stage_id: { _eq: stage.stage_id } }];
+      if (productId !== undefined && Number.isInteger(productId)) {
+        clauses.push({ product_id: { _eq: productId } });
+      }
+      if (trimmedSearch) {
+        clauses.push({
+          _or: [
+            { company_name: { _icontains: trimmedSearch } },
+            { lead_code: { _icontains: trimmedSearch } },
+            { contact_name: { _icontains: trimmedSearch } },
+            { mobile: { _icontains: trimmedSearch } },
+          ],
+        });
+      }
+      if (!includeCold) {
+        clauses.push({
+          _or: [
+            { last_activity_at: { _gte: cutoff } },
+            { _and: [{ last_activity_at: { _null: true } }, { updated_at: { _gte: cutoff } }] },
+          ],
+        });
+      }
+      if (myClaimedIds !== null) {
+        clauses.push({ lead_id: { _in: myClaimedIds } });
+      } else if (allClaimedIds !== null && allClaimedIds.length > 0) {
+        clauses.push({ lead_id: { _nin: allClaimedIds } });
+      }
+
+      const filterObj = clauses.length === 1 ? clauses[0] : { _and: clauses };
+      const filter = encodeURIComponent(JSON.stringify(filterObj));
       const body = checked<{ data: LeadView[]; meta?: { filter_count?: number } }>(
         await dFetch(
           `/items/telemarketing_lead?filter=${filter}&sort=-updated_at&limit=${limit}&meta=filter_count`,
@@ -82,9 +168,40 @@ export async function listBoardLeads({
     for (const row of rows ?? []) counts.set(row.lead_id, (counts.get(row.lead_id) ?? 0) + 1);
   }
 
+  const pendingVerifIds = [
+    ...new Set(
+      pages
+        .flatMap((p) => p.leads.map((l) => l.pending_verification_id))
+        .filter((id): id is number => typeof id === "number" && Number.isInteger(id)),
+    ),
+  ];
+  const pendingTargetByVerifId = new Map<number, string>();
+  if (pendingVerifIds.length > 0) {
+    const verifs = checked<{ data: Array<{ verification_id: number; requested_stage_id: number }> }>(
+      await dFetch(
+        `/items/telemarketing_terminal_verification?filter=${encodeURIComponent(
+          JSON.stringify({ verification_id: { _in: pendingVerifIds } }),
+        )}&limit=-1&fields=verification_id,requested_stage_id`,
+      ),
+      "load pending verifications",
+    ).data;
+    for (const v of verifs ?? []) {
+      const targetName = stageNameById.get(v.requested_stage_id);
+      if (targetName) pendingTargetByVerifId.set(v.verification_id, targetName);
+    }
+  }
+
   return pages.map((page) => ({
     stage_id: page.stage_id,
     total: page.total,
-    leads: page.leads.map((lead) => ({ ...lead, claimant_count: counts.get(lead.lead_id) ?? 0 })),
+    leads: page.leads.map((lead) => ({
+      ...lead,
+      claimant_count: counts.get(lead.lead_id) ?? 0,
+      pending_target_stage_name:
+        lead.pending_verification_id != null
+          ? (pendingTargetByVerifId.get(lead.pending_verification_id) ?? null)
+          : null,
+      is_cold: isLeadCold(lead, cutoff),
+    })),
   }));
 }

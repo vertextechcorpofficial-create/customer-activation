@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import {
+  Archive,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -15,7 +16,9 @@ import {
   Inbox,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
+  Snowflake,
   UserMinus,
   UserPlus,
   X,
@@ -29,10 +32,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -59,6 +59,7 @@ import { cn } from "@/lib/utils";
 
 const ALL = "all";
 const PAGE_SIZES = [10, 25, 50];
+const ROWS_STORAGE_KEY = "tm.pipeline.pool.rows";
 const PRODUCTS_URL = "/api/customer-activation/telemarketing/telemarketing-products";
 
 interface TelemarketingProduct {
@@ -156,7 +157,7 @@ function SortHeaderButton({
       type="button"
       onClick={() => onToggle(column)}
       aria-label={`Sort by ${label}${active ? (sortDir === "desc" ? " (descending)" : " (ascending)") : ""}`}
-      className="inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-semibold uppercase tracking-wider hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       {label}
       <Icon className={cn("size-3.5", !active && "opacity-50")} aria-hidden />
@@ -164,7 +165,7 @@ function SortHeaderButton({
   );
 }
 
-/** Searchable single-select stage filter — same Popover + Command pattern as the lead-generation client picker. */
+/** Searchable single-select stage filter — Popover + Command combobox matching the Board toolbar. */
 function StageCombobox({
   options,
   value,
@@ -180,7 +181,11 @@ function StageCombobox({
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const filtered = q
-    ? options.filter((stage) => stage.stage_name.toLowerCase().includes(q))
+    ? options.filter(
+        (stage) =>
+          stage.stage_name.toLowerCase().includes(q) ||
+          stage.stage_code.toLowerCase().includes(q),
+      )
     : options;
   const selected = options.find((stage) => String(stage.stage_id) === value) ?? null;
   const label = selected ? selected.stage_name : "All stages";
@@ -196,41 +201,50 @@ function StageCombobox({
     >
       <PopoverTrigger asChild>
         <Button
+          type="button"
           variant="outline"
           role="combobox"
           aria-expanded={open}
           aria-label="Filter by stage"
           disabled={disabled}
-          className="h-9 w-full justify-between font-normal sm:w-44"
+          className="h-8 w-full justify-between px-2.5 text-xs font-normal sm:w-44"
         >
-          <span className="min-w-0 flex-1 truncate text-left" title={label}>
+          <span
+            className={cn("min-w-0 flex-1 truncate text-left", !selected && "text-muted-foreground")}
+            title={label}
+          >
             {label}
           </span>
-          <ChevronsUpDown className="size-4 shrink-0 opacity-50" aria-hidden />
+          <ChevronsUpDown className="ml-1.5 size-3.5 shrink-0 opacity-50" aria-hidden />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+      <PopoverContent align="start" className="w-[340px] max-w-[calc(100vw-2rem)] p-0">
         <Command shouldFilter={false} label="Search stages">
           <CommandInput placeholder="Search stages…" value={query} onValueChange={setQuery} />
-          <CommandList className="max-h-60">
+          <CommandList
+            className="max-h-64 overflow-y-auto overscroll-contain"
+            onWheel={(e) => e.stopPropagation()}
+          >
             <CommandEmpty>No stages found.</CommandEmpty>
             <CommandGroup>
               {showAll ? (
-              <CommandItem
-                value="all-stages"
-                keywords={["All stages"]}
-                onSelect={() => {
-                  onChange(ALL);
-                  setOpen(false);
-                  setQuery("");
-                }}
-              >
-                <Check
-                  className={cn("size-4 shrink-0", value === ALL ? "opacity-100" : "opacity-0")}
-                  aria-hidden
-                />
-                <span className="min-w-0 flex-1 truncate">All stages</span>
-              </CommandItem>
+                <CommandItem
+                  value="all-stages"
+                  keywords={["All stages"]}
+                  onSelect={() => {
+                    onChange(ALL);
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                >
+                  <Check
+                    className={cn("mr-2 size-4 shrink-0", value === ALL ? "opacity-100" : "opacity-0")}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate" title="All stages">
+                    All stages
+                  </span>
+                </CommandItem>
               ) : null}
               {filtered.map((stage) => {
                 const stageValue = String(stage.stage_id);
@@ -239,8 +253,7 @@ function StageCombobox({
                   <CommandItem
                     key={stage.stage_id}
                     value={`${stage.stage_name} ${stageValue}`}
-                    keywords={[stage.stage_name]}
-                    title={stage.stage_name}
+                    keywords={[stage.stage_name, stage.stage_code]}
                     onSelect={() => {
                       onChange(stageValue);
                       setOpen(false);
@@ -248,10 +261,20 @@ function StageCombobox({
                     }}
                   >
                     <Check
-                      className={cn("size-4 shrink-0", isSelected ? "opacity-100" : "opacity-0")}
+                      className={cn("mr-2 size-4 shrink-0", isSelected ? "opacity-100" : "opacity-0")}
                       aria-hidden
                     />
-                    <span className="min-w-0 flex-1 truncate">{stage.stage_name}</span>
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate" title={stage.stage_name}>
+                        {stage.stage_name}
+                      </span>
+                      <span
+                        className="block truncate font-mono text-xs text-muted-foreground"
+                        title={stage.stage_code}
+                      >
+                        {stage.stage_code}
+                      </span>
+                    </div>
                   </CommandItem>
                 );
               })}
@@ -263,7 +286,7 @@ function StageCombobox({
   );
 }
 
-/** Searchable single-select product filter — same Popover + Command pattern as the stage filter. */
+/** Searchable single-select product filter — Popover + Command combobox matching the Board toolbar. */
 function ProductCombobox({
   options,
   value,
@@ -304,52 +327,61 @@ function ProductCombobox({
     >
       <PopoverTrigger asChild>
         <Button
+          type="button"
           variant="outline"
           role="combobox"
           aria-expanded={open}
           aria-label="Filter by product"
           disabled={disabled}
-          className="h-9 w-full justify-between font-normal sm:w-44"
+          className="h-8 w-full justify-between px-2.5 text-xs font-normal sm:w-44"
         >
-          <span className="min-w-0 flex-1 truncate text-left" title={label}>
+          <span
+            className={cn("min-w-0 flex-1 truncate text-left", !selected && "text-muted-foreground")}
+            title={label}
+          >
             {label}
           </span>
-          <ChevronsUpDown className="size-4 shrink-0 opacity-50" aria-hidden />
+          <ChevronsUpDown className="ml-1.5 size-3.5 shrink-0 opacity-50" aria-hidden />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+      <PopoverContent align="start" className="w-[340px] max-w-[calc(100vw-2rem)] p-0">
         <Command shouldFilter={false} label="Search products">
           <CommandInput placeholder="Search products…" value={query} onValueChange={setQuery} />
-          <CommandList className="max-h-60">
+          <CommandList
+            className="max-h-64 overflow-y-auto overscroll-contain"
+            onWheel={(e) => e.stopPropagation()}
+          >
             <CommandEmpty>No products found.</CommandEmpty>
             <CommandGroup>
               {showAll ? (
-              <CommandItem
-                value="all-products"
-                keywords={["All products"]}
-                onSelect={() => {
-                  onChange(ALL);
-                  setOpen(false);
-                  setQuery("");
-                }}
-              >
-                <Check
-                  className={cn("size-4 shrink-0", value === ALL ? "opacity-100" : "opacity-0")}
-                  aria-hidden
-                />
-                <span className="min-w-0 flex-1 truncate">All products</span>
-              </CommandItem>
+                <CommandItem
+                  value="all-products"
+                  keywords={["All products"]}
+                  onSelect={() => {
+                    onChange(ALL);
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                >
+                  <Check
+                    className={cn("mr-2 size-4 shrink-0", value === ALL ? "opacity-100" : "opacity-0")}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate" title="All products">
+                    All products
+                  </span>
+                </CommandItem>
               ) : null}
               {filtered.map((product) => {
                 const productValue = String(product.product_id);
                 const isSelected = productValue === value;
                 const optionLabel = productLabel(product, multiSite);
+                const sub = product.product_code;
                 return (
                   <CommandItem
                     key={product.product_id}
                     value={`${optionLabel} ${productValue}`}
                     keywords={[optionLabel, product.name, product.product_code]}
-                    title={optionLabel}
                     onSelect={() => {
                       onChange(productValue);
                       setOpen(false);
@@ -357,10 +389,22 @@ function ProductCombobox({
                     }}
                   >
                     <Check
-                      className={cn("size-4 shrink-0", isSelected ? "opacity-100" : "opacity-0")}
+                      className={cn("mr-2 size-4 shrink-0", isSelected ? "opacity-100" : "opacity-0")}
                       aria-hidden
                     />
-                    <span className="min-w-0 flex-1 truncate">{optionLabel}</span>
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate" title={optionLabel}>
+                        {optionLabel}
+                      </span>
+                      {sub ? (
+                        <span
+                          className="block truncate font-mono text-xs text-muted-foreground"
+                          title={sub}
+                        >
+                          {sub}
+                        </span>
+                      ) : null}
+                    </div>
                   </CommandItem>
                 );
               })}
@@ -385,6 +429,7 @@ export function PoolList() {
   const [stageFilter, setStageFilter] = useState<string>(() => searchParams.get("stageId") ?? ALL);
   const [productFilter, setProductFilter] = useState<string>(() => searchParams.get("productId") ?? ALL);
   const [includeClosed, setIncludeClosed] = useState(() => searchParams.get("includeClosed") === "1");
+  const [includeCold, setIncludeCold] = useState(() => searchParams.get("includeCold") === "1");
   const [sortKey, setSortKey] = useState<SortKey | null>(() => parseSort(searchParams.get("sort")).key);
   const [sortDir, setSortDir] = useState<SortDir>(() => parseSort(searchParams.get("sort")).dir);
   const [page, setPage] = useState(() => {
@@ -395,6 +440,23 @@ export function PoolList() {
     const requested = Number(searchParams.get("limit"));
     return PAGE_SIZES.includes(requested) ? requested : PAGE_SIZES[0];
   });
+  const [pageInput, setPageInput] = useState(() => String(page));
+
+  // Restore persisted rows-per-page preference when the URL does not pin one.
+  const hasUrlLimit = searchParams.get("limit") !== null;
+  useEffect(() => {
+    if (hasUrlLimit) return;
+    try {
+      const saved = Number(window.localStorage.getItem(ROWS_STORAGE_KEY));
+      if (PAGE_SIZES.includes(saved)) setPageSize(saved);
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  }, [hasUrlLimit]);
+
+  useEffect(() => {
+    setPageInput(String(page));
+  }, [page]);
   const [selected, setSelected] = useState<Map<number, PoolLead>>(new Map());
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [bulkRunning, setBulkRunning] = useState(false);
@@ -412,7 +474,7 @@ export function PoolList() {
   const stageById = useMemo(() => new Map(stages.map((stage) => [stage.stage_id, stage])), [stages]);
   const isClosedLead = (lead: PoolLead) => {
     const stage = stageById.get(lead.stage_id);
-    return stage ? isTerminalStage(stage) : false;
+    return (stage ? isTerminalStage(stage) : false) || lead.pending_verification_id != null;
   };
 
   const sort: PoolSort | undefined =
@@ -428,6 +490,7 @@ export function PoolList() {
     page,
     limit: pageSize,
     includeClosed,
+    includeCold,
   } as UsePoolParams);
 
   const pageCount = Math.max(1, Math.ceil(meta.total / pageSize));
@@ -441,7 +504,7 @@ export function PoolList() {
   // Page-scoped selection never survives a listing change.
   useEffect(() => {
     setSelected(new Map());
-  }, [debouncedSearch, stageFilter, productFilter, includeClosed, sort, page, pageSize]);
+  }, [debouncedSearch, stageFilter, productFilter, includeClosed, includeCold, sort, page, pageSize]);
 
   // Mirror the listing into the address bar. replaceState keeps the back
   // button meaning "leave the page" rather than "undo one keystroke".
@@ -451,14 +514,21 @@ export function PoolList() {
     if (stageFilter !== ALL) params.set("stageId", stageFilter);
     if (productFilter !== ALL) params.set("productId", productFilter);
     if (includeClosed) params.set("includeClosed", "1");
+    if (includeCold) params.set("includeCold", "1");
     if (sort) params.set("sort", sort);
     if (page > 1) params.set("page", String(page));
     if (pageSize !== PAGE_SIZES[0]) params.set("limit", String(pageSize));
     const query = params.toString();
     window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
-  }, [debouncedSearch, stageFilter, productFilter, includeClosed, sort, page, pageSize, pathname]);
+  }, [debouncedSearch, stageFilter, productFilter, includeClosed, includeCold, sort, page, pageSize, pathname]);
 
-  const isActive = search.trim() !== "" || stageFilter !== ALL || productFilter !== ALL || sortKey !== null || includeClosed;
+  const isActive =
+    search.trim() !== "" ||
+    stageFilter !== ALL ||
+    productFilter !== ALL ||
+    sortKey !== null ||
+    includeClosed ||
+    includeCold;
   const isFiltered = search.trim() !== "" || stageFilter !== ALL || productFilter !== ALL;
 
   // The header talks about the pool, not the filter, so a no-match search
@@ -525,6 +595,7 @@ export function PoolList() {
     setStageFilter(ALL);
     setProductFilter(ALL);
     setIncludeClosed(false);
+    setIncludeCold(false);
     setSortKey(null);
     setSortDir("asc");
     setPage(1);
@@ -587,6 +658,29 @@ export function PoolList() {
     await refresh();
   }
 
+  const handlePageSizeChange = (value: string) => {
+    const next = Number(value);
+    if (!PAGE_SIZES.includes(next)) return;
+    setPageSize(next);
+    setPage(1);
+    try {
+      window.localStorage.setItem(ROWS_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  };
+
+  const commitPageJump = () => {
+    const parsed = Number.parseInt(pageInput.trim(), 10);
+    if (!Number.isFinite(parsed)) {
+      setPageInput(String(page));
+      return;
+    }
+    const clamped = Math.min(Math.max(1, parsed), pageCount);
+    setPage(clamped);
+    setPageInput(String(clamped));
+  };
+
   const handleToggle = async (leadId: number, claimed: boolean) => {
     setPendingId(leadId);
     try {
@@ -597,94 +691,136 @@ export function PoolList() {
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight">Lead pool</h1>
-        <p className="text-xs text-muted-foreground" aria-live="polite">
-          {countLabel}
-        </p>
+    <div className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-col gap-3">
+      {/* Slim flat toolbar matching PipelineBoard */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-2.5">
+        <div className="relative w-full sm:w-52">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            value={search}
+            onChange={(event) => {
+              rememberTotal();
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+            placeholder="Search leads…"
+            aria-label="Search by company, code, contact name or mobile"
+            className="h-8 pr-7 pl-8 text-xs"
+          />
+          {search !== "" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setPage(1);
+              }}
+              aria-label="Clear search"
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+        <StageCombobox
+          options={stageOptions}
+          value={stageFilter}
+          onChange={(selectedValue) => {
+            rememberTotal();
+            setStageFilter(selectedValue);
+            setPage(1);
+          }}
+          disabled={stagesLoading}
+        />
+        <ProductCombobox
+          options={products}
+          value={productFilter}
+          onChange={(selectedValue) => {
+            rememberTotal();
+            setProductFilter(selectedValue);
+            setPage(1);
+          }}
+          disabled={productsLoading}
+        />
+        <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={includeCold}
+            title="Show or hide leads with no movement for more than 3 months"
+            onClick={() => {
+              rememberTotal();
+              setIncludeCold((prev) => !prev);
+              setPage(1);
+            }}
+            className={cn(
+              "h-8 gap-1.5 px-2.5 text-xs font-normal",
+              includeCold
+                ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                : "text-muted-foreground",
+            )}
+          >
+            <Snowflake className="size-3.5" aria-hidden />
+            Cold (3m+)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={includeClosed}
+            title="Show or hide closed leads"
+            onClick={() => {
+              rememberTotal();
+              setIncludeClosed((prev) => !prev);
+              setPage(1);
+            }}
+            className={cn(
+              "h-8 gap-1.5 px-2.5 text-xs font-normal",
+              includeClosed
+                ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                : "text-muted-foreground",
+            )}
+          >
+            <Archive className="size-3.5" aria-hidden />
+            Closed
+          </Button>
+          {isActive ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={resetControls}
+              className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+            >
+              <RotateCcw className="size-3" aria-hidden />
+              Reset
+            </Button>
+          ) : null}
+          <span
+            className="hidden px-1.5 text-xs tabular-nums text-muted-foreground lg:inline"
+            aria-live="polite"
+          >
+            {countLabel}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            aria-label="Refresh pool"
+            title="Refresh pool"
+            disabled={isLoading}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw className={cn("size-3.5", isLoading && "animate-spin")} aria-hidden />
+          </Button>
+        </div>
       </div>
 
-      <Card>
-        <CardContent className="grid min-w-0 gap-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="relative w-full sm:w-56">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                value={search}
-                onChange={(event) => {
-                  rememberTotal();
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search leads…"
-                aria-label="Search by company, code, contact name or mobile"
-                className="h-9 pr-8 pl-8"
-              />
-              {search !== "" ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setPage(1);
-                  }}
-                  aria-label="Clear search"
-                  className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  <X className="size-4" aria-hidden />
-                </button>
-              ) : null}
-            </div>
-            <StageCombobox
-              options={stageOptions}
-              value={stageFilter}
-              onChange={(selectedValue) => {
-                rememberTotal();
-                setStageFilter(selectedValue);
-                setPage(1);
-              }}
-              disabled={stagesLoading}
-            />
-            <ProductCombobox
-              options={products}
-              value={productFilter}
-              onChange={(selectedValue) => {
-                rememberTotal();
-                setProductFilter(selectedValue);
-                setPage(1);
-              }}
-              disabled={productsLoading}
-            />
-            <div className="flex h-9 shrink-0 items-center gap-2 rounded-md border bg-background px-2.5">
-              <Switch
-                id="pool-show-closed"
-                checked={includeClosed}
-                onCheckedChange={(checked) => {
-                  rememberTotal();
-                  setIncludeClosed(checked === true);
-                  setPage(1);
-                }}
-                aria-label="Show closed"
-              />
-              <Label htmlFor="pool-show-closed" className="cursor-pointer text-sm whitespace-nowrap">
-                Show closed
-              </Label>
-            </div>
-            {isActive ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={resetControls}
-                className="h-9 w-full sm:ml-auto sm:w-auto"
-              >
-                Reset
-              </Button>
-            ) : null}
-          </div>
+      <div className="grid min-w-0 gap-3">
 
           {stagesError ? (
             <p className="text-sm text-destructive" role="alert">
@@ -693,59 +829,66 @@ export function PoolList() {
           ) : null}
 
           {error ? (
-            <div className="flex flex-col items-center gap-3 rounded-lg border border-border p-10 text-center">
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-border/60 bg-card p-10 text-center shadow-xs">
               <p className="text-sm text-destructive">{error}</p>
-              <Button variant="outline" onClick={() => void refresh()}>
-                <RefreshCw className="size-4" aria-hidden />
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs" onClick={() => void refresh()}>
+                <RefreshCw className="size-3.5" aria-hidden />
                 Retry
               </Button>
             </div>
           ) : isLoading && items.length === 0 ? (
-            <div className="grid gap-2" aria-label="Loading lead pool" aria-busy="true">
-              {Array.from({ length: pageSize }).map((_, index) => (
+            <div
+              className="grid gap-2 rounded-xl border border-border/60 bg-card p-4 shadow-xs"
+              aria-label="Loading lead pool"
+              aria-busy="true"
+            >
+              {Array.from({ length: Math.min(pageSize, 10) }).map((_, index) => (
                 <Skeleton key={index} className="h-9 w-full" />
               ))}
             </div>
           ) : items.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Inbox />
-                </EmptyMedia>
-                <EmptyTitle>
-                  {isActive ? "No leads match this filter" : "No leads are waiting to be claimed"}
-                </EmptyTitle>
-                <EmptyDescription>
-                  {isActive
-                    ? "No lead matches these filters. Clear the search or widen the stage or product filter."
-                    : includeClosed
-                      ? "Leads appear here as soon as they reach an active stage."
-                      : "Open leads appear here as soon as they reach a non-terminal stage."}
-                </EmptyDescription>
-              </EmptyHeader>
-              {isActive ? (
-                <EmptyContent>
-                  <Button type="button" variant="outline" size="sm" onClick={resetControls}>
-                    Reset
-                  </Button>
-                </EmptyContent>
-              ) : null}
-            </Empty>
+            <div className="rounded-xl border border-border/60 bg-card p-6 shadow-xs">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Inbox />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {isActive ? "No leads match this filter" : "No leads are waiting to be claimed"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {isActive
+                      ? "No lead matches these filters. Clear the search or widen the stage or product filter."
+                      : includeClosed
+                        ? "Leads appear here as soon as they reach an active stage."
+                        : "Open leads appear here as soon as they reach a non-terminal stage."}
+                  </EmptyDescription>
+                </EmptyHeader>
+                {isActive ? (
+                  <EmptyContent>
+                    <Button type="button" variant="outline" size="sm" className="h-8 px-3 text-xs" onClick={resetControls}>
+                      Reset
+                    </Button>
+                  </EmptyContent>
+                ) : null}
+              </Empty>
+            </div>
           ) : (
             <>
               {selectedCount > 0 ? (
                 <div
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2"
                   aria-live="polite"
                 >
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-xs font-medium text-foreground tabular-nums">
                     {selectedCount} selected
                     {bulkRunning ? ` · claiming ${bulkDone} of ${bulkTotal}…` : ""}
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <Button
                       size="sm"
                       variant="ghost"
+                      className="h-8 px-2.5 text-xs"
                       onClick={() => setSelected(new Map())}
                       disabled={bulkRunning}
                     >
@@ -753,6 +896,7 @@ export function PoolList() {
                     </Button>
                     <Button
                       size="sm"
+                      className="h-8 px-3 text-xs"
                       onClick={() => void runBulkClaim()}
                       disabled={bulkRunning}
                       aria-label={`Claim ${selectedCount} selected lead${selectedCount === 1 ? "" : "s"}`}
@@ -763,319 +907,390 @@ export function PoolList() {
                 </div>
               ) : null}
               {lastSummary ? (
-                <p className="text-sm text-muted-foreground" aria-live="polite">
+                <p className="text-xs text-muted-foreground" aria-live="polite">
                   Last bulk run: {lastSummary}
                 </p>
               ) : null}
 
-              {/* Cards below sm — the table would overflow at 390px. */}
-              <ul className="grid gap-2 sm:hidden">
-                {items.map((lead) => {
-                  const stage = stageById.get(lead.stage_id);
-                  const closed = stage ? isTerminalStage(stage) : false;
-                  const pending = pendingId === lead.lead_id;
-                  const checked = selected.has(lead.lead_id);
-                  const leadHref = `/customer-activation/telemarketing/telemarketing-pipeline/leads/${lead.lead_id}`;
-                  return (
-                    <li
-                      key={lead.lead_id}
-                      className="relative grid gap-1 rounded-md border p-3 transition-shadow hover:shadow-sm"
-                    >
-                      <Link
-                        href={leadHref}
-                        aria-label={`Open lead ${lead.lead_code} ${lead.company_name}`}
-                        className="absolute inset-0 z-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      />
-                      <div className="flex items-start gap-2">
-                        <span className="relative z-10" data-no-row-click>
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(value) => toggleOne(lead.lead_id, lead, value === true)}
-                            aria-label={`Select ${lead.company_name}`}
-                            disabled={closed}
-                            className="mt-1 focus-visible:ring-ring"
-                          />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <span
-                            className="block truncate font-medium"
-                            title={lead.company_name}
-                          >
-                            {lead.company_name}
-                          </span>{" "}
-                          <p className="truncate font-mono text-xs text-muted-foreground" title={lead.lead_code}>
-                            {lead.lead_code}
-                          </p>
-                        </div>
-                      </div>
-                      <p
-                        className="truncate text-sm text-muted-foreground"
-                        title={`${lead.contact_name ?? "—"} · ${lead.mobile ?? lead.email ?? "—"}`}
+              <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
+                {/* Mobile list below sm — avoids cramped horizontal table scrolling */}
+                <ul className="divide-y divide-border sm:hidden">
+                  {items.map((lead) => {
+                    const stage = stageById.get(lead.stage_id);
+                    const closed = stage ? isTerminalStage(stage) : false;
+                    const underVerification = lead.pending_verification_id != null;
+                    const locked = closed || underVerification;
+                    const pending = pendingId === lead.lead_id;
+                    const checked = selected.has(lead.lead_id);
+                    const leadHref = `/customer-activation/telemarketing/telemarketing-pipeline/leads/${lead.lead_id}`;
+                    return (
+                      <li
+                        key={lead.lead_id}
+                        className="relative grid gap-1.5 p-3.5 transition-colors hover:bg-muted/30"
                       >
-                        {lead.contact_name || "—"} · {lead.mobile || lead.email || "—"}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusPill tone={stage ? stageTone(stage) : "neutral"}>
-                          {stage?.stage_name ?? "Unknown stage"}
-                        </StatusPill>{" "}
-                        <StatusPill tone="neutral" className="rounded-full tabular-nums">
-                          {lead.claimant_count}
-                        </StatusPill>{" "}
-                        {lead.claimed_by_me ? <StatusPill tone="info">you</StatusPill> : null}
-                      </div>
-                      <div className="mt-1 flex justify-end">
-                        {closed ? (
-                          <span className="text-xs text-muted-foreground">Closed</span>
-                        ) : (
-                          <Button
-                            variant={lead.claimed_by_me ? "outline" : "default"}
-                            size="sm"
-                            data-no-row-click
-                            className="relative z-10 min-h-11 w-full focus-visible:ring-ring"
-                            disabled={pending || isLoading || bulkRunning}
-                            onClick={() => void handleToggle(lead.lead_id, lead.claimed_by_me)}
-                          >
-                            {pending ? (
-                              <Loader2 className="size-4 animate-spin" aria-hidden />
-                            ) : lead.claimed_by_me ? (
-                              <UserMinus className="size-4" aria-hidden />
-                            ) : (
-                              <UserPlus className="size-4" aria-hidden />
-                            )}
-                            {lead.claimed_by_me ? "Release" : "Claim"}
-                          </Button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              <div className="hidden overflow-x-auto rounded-md border sm:block">
-                <table className="w-full caption-bottom text-sm min-w-[720px]">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10">
-                        <Checkbox
-                          checked={allSelected ? true : someSelected ? "indeterminate" : false}
-                          onCheckedChange={(value) => toggleAll(value === true || value === "indeterminate")}
-                          aria-label="Select all rows on this page"
-                          className="focus-visible:ring-ring"
+                        <Link
+                          href={leadHref}
+                          aria-label={`Open lead ${lead.lead_code} ${lead.company_name}`}
+                          className="absolute inset-0 z-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                         />
-                      </TableHead>
-                      <TableHead
-                        aria-sort={
-                          sortKey === "code" ? (sortDir === "desc" ? "descending" : "ascending") : "none"
-                        }
-                      >
-                        <SortHeaderButton
-                          label="Code"
-                          column="code"
-                          sortKey={sortKey}
-                          sortDir={sortDir}
-                          onToggle={toggleSort}
-                        />
-                      </TableHead>
-                      <TableHead
-                        aria-sort={
-                          sortKey === "company"
-                            ? sortDir === "desc"
-                              ? "descending"
-                              : "ascending"
-                            : "none"
-                        }
-                      >
-                        <SortHeaderButton
-                          label="Company"
-                          column="company"
-                          sortKey={sortKey}
-                          sortDir={sortDir}
-                          onToggle={toggleSort}
-                        />
-                      </TableHead>
-                      <TableHead>Contact</TableHead>
-                      <TableHead>Stage</TableHead>
-                      <TableHead
-                        aria-sort={
-                          sortKey === "claimants"
-                            ? sortDir === "desc"
-                              ? "descending"
-                              : "ascending"
-                            : "none"
-                        }
-                        className="text-right tabular-nums"
-                      >
-                        <span className="ml-auto inline-flex justify-end">
-                          <SortHeaderButton
-                            label="Claimants"
-                            column="claimants"
-                            sortKey={sortKey}
-                            sortDir={sortDir}
-                            onToggle={toggleSort}
-                          />
-                        </span>
-                      </TableHead>
-                      <TableHead className="text-right">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {items.map((lead) => {
-                      const stage = stageById.get(lead.stage_id);
-                      const closed = stage ? isTerminalStage(stage) : false;
-                      const pending = pendingId === lead.lead_id;
-                      const checked = selected.has(lead.lead_id);
-                      const leadHref = `/customer-activation/telemarketing/telemarketing-pipeline/leads/${lead.lead_id}`;
-                      return (
-                        <TableRow
-                          key={lead.lead_id}
-                          data-state={checked ? "selected" : undefined}
-                          className="cursor-pointer"
-                          onClick={(event) => {
-                            if (
-                              (event.target as HTMLElement).closest(
-                                "a,button,input,select,textarea,[role='menuitem'],[role='menu'],[role='dialog'],[data-no-row-click]",
-                              )
-                            )
-                              return;
-                            router.push(leadHref);
-                          }}
-                        >
-                          <TableCell data-no-row-click>
+                        <div className="flex items-start gap-2.5">
+                          <span className="relative z-10" data-no-row-click>
                             <Checkbox
                               checked={checked}
                               onCheckedChange={(value) => toggleOne(lead.lead_id, lead, value === true)}
                               aria-label={`Select ${lead.company_name}`}
-                              disabled={closed}
-                              className="focus-visible:ring-ring"
+                              disabled={locked}
+                              className="mt-1 focus-visible:ring-ring"
                             />
-                          </TableCell>
-                          <TableCell className="font-mono text-xs tabular-nums">{lead.lead_code}</TableCell>
-                          <TableCell className="max-w-56">
-                            <Link
-                              href={`/customer-activation/telemarketing/telemarketing-pipeline/leads/${lead.lead_id}`}
-                              className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                              title={lead.company_name}
-                            >
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium break-words">
                               {lead.company_name}
-                            </Link>
-                          </TableCell>
-                          <TableCell className="max-w-48">
-                            <span className="block truncate" title={lead.contact_name ?? undefined}>
-                              {lead.contact_name || "—"}
-                            </span>{" "}
-                            <span
-                              className="block truncate text-xs text-muted-foreground"
-                              title={lead.mobile ?? lead.email ?? undefined}
-                            >
-                              {lead.mobile || lead.email || "—"}
                             </span>
-                          </TableCell>
-                          <TableCell className="max-w-36">
-                            <span
-                              className="block truncate"
-                              title={stage?.stage_name ?? "Unknown stage"}
-                            >
-                              <StatusPill tone={stage ? stageTone(stage) : "neutral"}>
-                                {stage?.stage_name ?? "Unknown stage"}
-                              </StatusPill>
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            <StatusPill tone="neutral" className="rounded-full tabular-nums">
-                              {lead.claimant_count}{" "}
+                            <p className="font-mono text-xs text-muted-foreground break-words tabular-nums">
+                              {lead.lead_code}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-xs text-muted-foreground break-words">
+                          {lead.contact_name || "—"} · {lead.mobile || lead.email || "—"}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusPill tone={stage ? stageTone(stage) : "neutral"}>
+                            {stage?.stage_name ?? "Unknown stage"}
+                          </StatusPill>
+                          {lead.is_cold ? (
+                            <StatusPill tone="info" title="No movement for more than 3 months">
+                              Cold (3m+)
                             </StatusPill>
-                            {lead.claimed_by_me ? (
-                              <StatusPill tone="info" className="ml-2">
-                                you
-                              </StatusPill>
-                            ) : null}
-                          </TableCell>
-                          <TableCell className="text-right" data-no-row-click>
-                            {closed ? (
-                              <span className="text-xs text-muted-foreground">Closed</span>
-                            ) : (
-                              <Button
-                                variant={lead.claimed_by_me ? "outline" : "default"}
-                                size="sm"
-                                data-no-row-click
-                                className="min-h-11 md:min-h-0 focus-visible:ring-ring"
-                                disabled={pending || isLoading || bulkRunning}
-                                onClick={() => void handleToggle(lead.lead_id, lead.claimed_by_me)}
-                              >
-                                {pending ? (
-                                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                                ) : lead.claimed_by_me ? (
-                                  <UserMinus className="size-4" aria-hidden />
-                                ) : (
-                                  <UserPlus className="size-4" aria-hidden />
-                                )}
-                                {lead.claimed_by_me ? "Release" : "Claim"}
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </table>
-              </div>
+                          ) : null}
+                          <StatusPill tone="neutral" className="rounded-full tabular-nums">
+                            {lead.claimant_count}
+                          </StatusPill>
+                          {lead.claimed_by_me ? <StatusPill tone="info">you</StatusPill> : null}
+                        </div>
+                        <div className="mt-1 flex justify-end">
+                          {closed ? (
+                            <span className="text-xs text-muted-foreground">Closed</span>
+                          ) : underVerification ? (
+                            <StatusPill
+                              tone="warning"
+                              title={
+                                lead.pending_target_stage_name
+                                  ? `Under verification for ${lead.pending_target_stage_name}`
+                                  : "Under verification"
+                              }
+                            >
+                              Under verification
+                            </StatusPill>
+                          ) : (
+                            <Button
+                              variant={lead.claimed_by_me ? "outline" : "default"}
+                              size="sm"
+                              data-no-row-click
+                              className="relative z-10 min-h-11 w-full gap-1.5 text-xs focus-visible:ring-ring"
+                              disabled={pending || isLoading || bulkRunning}
+                              onClick={() => void handleToggle(lead.lead_id, lead.claimed_by_me)}
+                            >
+                              {pending ? (
+                                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                              ) : lead.claimed_by_me ? (
+                                <UserMinus className="size-3.5" aria-hidden />
+                              ) : (
+                                <UserPlus className="size-3.5" aria-hidden />
+                              )}
+                              {lead.claimed_by_me ? "Release" : "Claim"}
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground" aria-live="polite">
-                  {from}–{to} of {meta.total}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label htmlFor="pool-page-size" className="text-sm whitespace-nowrap text-muted-foreground">
-                    Rows per page
-                  </label>
-                  <Select
-                    value={String(pageSize)}
-                    onValueChange={(value) => {
-                      setPageSize(Number(value));
-                      setPage(1);
-                    }}
-                    disabled={isLoading || bulkRunning}
-                  >
-                    <SelectTrigger id="pool-page-size" size="sm" className="h-9 w-20" aria-label="Rows per page">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PAGE_SIZES.map((size) => (
-                        <SelectItem key={size} value={String(size)}>
-                          {size}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11 md:min-h-0"
-                    disabled={page <= 1 || isLoading || bulkRunning}
-                    onClick={() => setPage((current) => Math.max(1, current - 1))}
-                  >
-                    <ChevronLeft className="size-4" aria-hidden />
-                    Previous
-                  </Button>
-                  <span className="text-sm tabular-nums text-muted-foreground">
-                    Page {page} of {pageCount}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11 md:min-h-0"
-                    disabled={page >= pageCount || isLoading || bulkRunning}
-                    onClick={() => setPage((current) => current + 1)}
-                  >
-                    Next
-                    <ChevronRight className="size-4" aria-hidden />
-                  </Button>
+                <div className="hidden overflow-x-auto sm:block">
+                  <table className="w-full min-w-[720px] caption-bottom text-sm [&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4">
+                    <TableHeader className="bg-muted/35">
+                      <TableRow>
+                        <TableHead className="w-10 py-2.5">
+                          <Checkbox
+                            checked={allSelected ? true : someSelected ? "indeterminate" : false}
+                            onCheckedChange={(value) => toggleAll(value === true || value === "indeterminate")}
+                            aria-label="Select all rows on this page"
+                            className="focus-visible:ring-ring"
+                          />
+                        </TableHead>
+                        <TableHead
+                          className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                          aria-sort={
+                            sortKey === "code" ? (sortDir === "desc" ? "descending" : "ascending") : "none"
+                          }
+                        >
+                          <SortHeaderButton
+                            label="Code"
+                            column="code"
+                            sortKey={sortKey}
+                            sortDir={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </TableHead>
+                        <TableHead
+                          className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                          aria-sort={
+                            sortKey === "company"
+                              ? sortDir === "desc"
+                                ? "descending"
+                                : "ascending"
+                              : "none"
+                          }
+                        >
+                          <SortHeaderButton
+                            label="Company"
+                            column="company"
+                            sortKey={sortKey}
+                            sortDir={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </TableHead>
+                        <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Contact
+                        </TableHead>
+                        <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Stage
+                        </TableHead>
+                        <TableHead
+                          aria-sort={
+                            sortKey === "claimants"
+                              ? sortDir === "desc"
+                                ? "descending"
+                                : "ascending"
+                              : "none"
+                          }
+                          className="py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground tabular-nums"
+                        >
+                          <span className="ml-auto inline-flex justify-end">
+                            <SortHeaderButton
+                              label="Claimants"
+                              column="claimants"
+                              sortKey={sortKey}
+                              sortDir={sortDir}
+                              onToggle={toggleSort}
+                            />
+                          </span>
+                        </TableHead>
+                        <TableHead className="py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Action
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {items.map((lead) => {
+                        const stage = stageById.get(lead.stage_id);
+                        const closed = stage ? isTerminalStage(stage) : false;
+                        const pending = pendingId === lead.lead_id;
+                        const checked = selected.has(lead.lead_id);
+                        const leadHref = `/customer-activation/telemarketing/telemarketing-pipeline/leads/${lead.lead_id}`;
+                        return (
+                          <TableRow
+                            key={lead.lead_id}
+                            data-state={checked ? "selected" : undefined}
+                            className="cursor-pointer transition-colors hover:bg-muted/30"
+                            onClick={(event) => {
+                              if (
+                                (event.target as HTMLElement).closest(
+                                  "a,button,input,select,textarea,[role='menuitem'],[role='menu'],[role='dialog'],[data-no-row-click]",
+                                )
+                              )
+                                return;
+                              router.push(leadHref);
+                            }}
+                          >
+                            <TableCell className="py-2.5" data-no-row-click>
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(value) => toggleOne(lead.lead_id, lead, value === true)}
+                                aria-label={`Select ${lead.company_name}`}
+                                disabled={closed || lead.pending_verification_id != null}
+                                className="focus-visible:ring-ring"
+                              />
+                            </TableCell>
+                            <TableCell
+                              className="max-w-36 truncate py-2.5 font-mono text-xs tabular-nums"
+                              title={lead.lead_code}
+                            >
+                              {lead.lead_code}
+                            </TableCell>
+                            <TableCell className="max-w-56 py-2.5">
+                              <Link
+                                href={leadHref}
+                                className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                title={lead.company_name}
+                              >
+                                {lead.company_name}
+                              </Link>
+                            </TableCell>
+                            <TableCell className="max-w-48 py-2.5">
+                              <span className="block truncate" title={lead.contact_name ?? undefined}>
+                                {lead.contact_name || "—"}
+                              </span>
+                              <span
+                                className="block truncate text-xs text-muted-foreground"
+                                title={lead.mobile ?? lead.email ?? undefined}
+                              >
+                                {lead.mobile || lead.email || "—"}
+                              </span>
+                            </TableCell>
+                            <TableCell className="max-w-40 py-2.5">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1">
+                                <StatusPill
+                                  tone={stage ? stageTone(stage) : "neutral"}
+                                  className="max-w-full truncate"
+                                  title={stage?.stage_name ?? "Unknown stage"}
+                                >
+                                  {stage?.stage_name ?? "Unknown stage"}
+                                </StatusPill>
+                                {lead.is_cold ? (
+                                  <StatusPill
+                                    tone="info"
+                                    title="No movement for more than 3 months"
+                                  >
+                                    Cold (3m+)
+                                  </StatusPill>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-2.5 text-right tabular-nums">
+                              <StatusPill tone="neutral" className="rounded-full tabular-nums">
+                                {lead.claimant_count}
+                              </StatusPill>
+                              {lead.claimed_by_me ? (
+                                <StatusPill tone="info" className="ml-1.5">
+                                  you
+                                </StatusPill>
+                              ) : null}
+                            </TableCell>
+                            <TableCell className="py-2.5 text-right" data-no-row-click>
+                              {closed ? (
+                                <span className="text-xs text-muted-foreground">Closed</span>
+                              ) : lead.pending_verification_id != null ? (
+                                <StatusPill
+                                  tone="warning"
+                                  title={
+                                    lead.pending_target_stage_name
+                                      ? `Under verification for ${lead.pending_target_stage_name}`
+                                      : "Under verification"
+                                  }
+                                >
+                                  Under verification
+                                </StatusPill>
+                              ) : (
+                                <Button
+                                  variant={lead.claimed_by_me ? "outline" : "default"}
+                                  size="sm"
+                                  data-no-row-click
+                                  className="h-8 gap-1.5 px-2.5 text-xs focus-visible:ring-ring"
+                                  disabled={pending || isLoading || bulkRunning}
+                                  onClick={() => void handleToggle(lead.lead_id, lead.claimed_by_me)}
+                                >
+                                  {pending ? (
+                                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                                  ) : lead.claimed_by_me ? (
+                                    <UserMinus className="size-3.5" aria-hidden />
+                                  ) : (
+                                    <UserPlus className="size-3.5" aria-hidden />
+                                  )}
+                                  {lead.claimed_by_me ? "Release" : "Claim"}
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </table>
+                </div>
+
+                {/* Standard pagination footer */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-4 py-2.5">
+                  <p className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                    Showing {from}–{to} of {meta.total}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <label htmlFor="pool-page-size" className="text-xs whitespace-nowrap text-muted-foreground">
+                        Rows per page
+                      </label>
+                      <Select
+                        value={String(pageSize)}
+                        onValueChange={handlePageSizeChange}
+                        disabled={isLoading || bulkRunning}
+                      >
+                        <SelectTrigger
+                          id="pool-page-size"
+                          className="h-8 w-[72px] px-2.5 text-xs"
+                          aria-label="Rows per page"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60">
+                          {PAGE_SIZES.map((size) => (
+                            <SelectItem key={size} value={String(size)}>
+                              {size}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {pageCount > 1 ? (
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-8"
+                          aria-label="Previous page"
+                          disabled={page <= 1 || isLoading || bulkRunning}
+                          onClick={() => setPage((current) => Math.max(1, current - 1))}
+                        >
+                          <ChevronLeft className="size-3.5" aria-hidden />
+                        </Button>
+                        <Input
+                          aria-label="Page number"
+                          inputMode="numeric"
+                          value={pageInput}
+                          disabled={isLoading || bulkRunning}
+                          onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
+                          onBlur={commitPageJump}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              commitPageJump();
+                            }
+                          }}
+                          className="h-8 w-12 px-1.5 text-center text-xs tabular-nums"
+                        />
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          of {pageCount}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-8"
+                          aria-label="Next page"
+                          disabled={page >= pageCount || isLoading || bulkRunning}
+                          onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+                        >
+                          <ChevronRight className="size-3.5" aria-hidden />
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             </>
           )}
-        </CardContent>
-      </Card>
+      </div>
     </div>
   );
 }

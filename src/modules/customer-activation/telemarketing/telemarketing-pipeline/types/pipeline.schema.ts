@@ -93,6 +93,7 @@ export const LeadViewSchema = z.object({
   mobile: z.string().max(32).nullable().optional(),
   email: z.string().max(191).nullable().optional(),
   stage_id: z.number().int(),
+  pending_verification_id: z.number().int().nullable().optional(),
   validation_status: z.enum(VALIDATION_STATUSES),
   product_interest: z.string().max(64).nullable().optional(),
   /** One product per lead. Null on historical rows. */
@@ -101,13 +102,16 @@ export const LeadViewSchema = z.object({
   converted_at: z.string().nullable().optional(),
   last_activity_at: z.string().nullable().optional(),
   next_follow_up_at: z.string().nullable().optional(),
+  created_at: z.string().nullable().optional(),
+  updated_at: z.string().nullable().optional(),
 });
 
-/** Move a lead between stages. `lost_reason` is required on a lost stage. */
+/** Move a lead between stages. Comment is always required; proof is required on terminal stages. */
 export const LeadStageMoveSchema = z.object({
-  stage_id: z.number().int(),
+  stage_id: z.number().int().positive(),
+  comment: z.string().trim().min(1, "Comment is required").max(2000),
   lost_reason: z.string().nullable().optional(),
-  note: z.string().nullable().optional(),
+  proof_file_id: z.string().uuid("Invalid proof file id").nullable().optional(),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -131,6 +135,7 @@ export const LeadRecordSchema = z.object({
   /** One product per lead. Null on historical rows. */
   product_id: z.number().int().positive().nullable().optional(),
   stage_id: z.number().int(),
+  pending_verification_id: z.number().int().nullable().optional(),
   validation_status: z.enum(VALIDATION_STATUSES),
   next_follow_up_at: z.string().nullable().optional(),
   last_activity_at: z.string().nullable().optional(),
@@ -175,6 +180,9 @@ export const ActivitySchema = z.object({
   kind: z.enum(ACTIVITY_KINDS),
   outcome: z.enum(ACTIVITY_OUTCOMES).nullable().optional(),
   notes: z.string().nullable().optional(),
+  from_stage_id: z.number().int().nullable().optional(),
+  to_stage_id: z.number().int().nullable().optional(),
+  proof_file_id: z.string().nullable().optional(),
   duration_minutes: z.number().int().nonnegative().nullable().optional(),
   occurred_at: PhTimestampSchema,
   created_by: z.number().int().nullable().optional(),

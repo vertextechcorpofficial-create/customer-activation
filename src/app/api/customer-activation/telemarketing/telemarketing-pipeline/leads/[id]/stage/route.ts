@@ -18,6 +18,7 @@ function idFrom(params: { id?: string }): number | null {
 function statusFor(message: string): number {
   if (message.startsWith("VALIDATION_FAILED")) return 400;
   if (message.startsWith("NOT_FOUND")) return 404;
+  if (message.startsWith("CONFLICT")) return 409;
   return 500;
 }
 
@@ -64,12 +65,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       );
     }
     const result = await moveStage(leadId, parsed.data.stage_id, {
+      comment: parsed.data.comment,
       lostReason: parsed.data.lost_reason,
-      note: parsed.data.note,
+      proofFileId: parsed.data.proof_file_id,
       userId: userIdFrom(token),
       agentId,
     });
-    return NextResponse.json({ success: true, data: { lead: result.lead, conversion: result.conversion } });
+    return NextResponse.json({
+      success: true,
+      data: {
+        lead: result.lead,
+        conversion: result.conversion,
+        status: result.status,
+        verification_id: result.verificationId,
+      },
+    });
   } catch (error) {
     const raw = error instanceof Error ? error.message : "Failed to move the lead";
     console.error("POST pipeline lead stage failed:", error);

@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getStages } from "../providers/stage-provider";
-import { listBoardLeads, type BoardLead } from "../services/board-service";
+import {
+  listBoardLeads,
+  type BoardClaimScope,
+  type BoardLead,
+} from "../services/board-service";
 import type { Stage } from "../types/pipeline.schema";
 
 export interface BoardColumnView {
@@ -12,12 +16,28 @@ export interface BoardColumnView {
   total: number;
 }
 
+export interface UseBoardOptions {
+  perStageLimit?: number;
+  search?: string;
+  productId?: number;
+  claimScope?: BoardClaimScope;
+  includeCold?: boolean;
+}
+
 function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong";
 }
 
-/** Pipeline board: every active stage (terminal included) with its lead window. */
-export function useBoard(perStageLimit = 50) {
+/** Pipeline board: every active stage with its filtered lead window. */
+export function useBoard(options: UseBoardOptions = {}) {
+  const {
+    perStageLimit = 50,
+    search = "",
+    productId,
+    claimScope = "all",
+    includeCold = false,
+  } = options;
+
   const [columns, setColumns] = useState<BoardColumnView[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +46,16 @@ export function useBoard(perStageLimit = 50) {
     setIsLoading(true);
     setError(null);
     try {
-      const [stages, board] = await Promise.all([getStages(), listBoardLeads({ perStageLimit })]);
+      const [stages, board] = await Promise.all([
+        getStages(),
+        listBoardLeads({
+          perStageLimit,
+          search: search.trim() || undefined,
+          productId,
+          claimScope,
+          includeCold,
+        }),
+      ]);
       const byStage = new Map(board.map((column) => [column.stage_id, column]));
       setColumns(
         stages
@@ -45,7 +74,7 @@ export function useBoard(perStageLimit = 50) {
     } finally {
       setIsLoading(false);
     }
-  }, [perStageLimit]);
+  }, [perStageLimit, search, productId, claimScope, includeCold]);
 
   useEffect(() => {
     void refresh();

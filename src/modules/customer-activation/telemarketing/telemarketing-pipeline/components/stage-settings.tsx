@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -26,7 +26,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogClose,
@@ -39,14 +38,23 @@ import {
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusPill } from "./status-pill";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import type { Stage } from "../types/pipeline.schema";
 import { useStages } from "../hooks/use-stages";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZES = [10, 25, 50];
+const ROWS_STORAGE_KEY = "tm.pipeline.stages.rows";
 
 const flagOn = (v: Stage["is_won"]) => Number(v) === 1;
 
@@ -124,7 +132,6 @@ function StageActions({
   index,
   total,
   busy,
-  size = "icon-sm",
   onMove,
   onEdit,
   onDeactivate,
@@ -133,55 +140,58 @@ function StageActions({
   index: number;
   total: number;
   busy: boolean;
-  size?: "icon-sm" | "icon";
   onMove: (index: number, dir: -1 | 1) => void;
   onEdit: (stage: Stage) => void;
   onDeactivate: (stage: Stage) => void;
 }) {
   return (
-    <div className="flex items-center justify-center gap-1">
+    <div className="flex items-center justify-end gap-0.5">
       <Button
+        type="button"
         variant="ghost"
-        size={size}
+        size="icon"
         aria-label={`Move ${stage.stage_name} up`}
         title="Move up"
         disabled={busy || index === 0}
         onClick={() => onMove(index, -1)}
-        className="focus-visible:ring-ring"
+        className="size-8 focus-visible:ring-ring"
       >
-        <ArrowUp className="size-4" />
+        <ArrowUp className="size-3.5" aria-hidden />
       </Button>
       <Button
+        type="button"
         variant="ghost"
-        size={size}
+        size="icon"
         aria-label={`Move ${stage.stage_name} down`}
         title="Move down"
         disabled={busy || index === total - 1}
         onClick={() => onMove(index, 1)}
-        className="focus-visible:ring-ring"
+        className="size-8 focus-visible:ring-ring"
       >
-        <ArrowDown className="size-4" />
+        <ArrowDown className="size-3.5" aria-hidden />
       </Button>
       <Button
+        type="button"
         variant="ghost"
-        size={size}
+        size="icon"
         aria-label={`Edit ${stage.stage_name}`}
         title="Edit stage"
         onClick={() => onEdit(stage)}
-        className="focus-visible:ring-ring"
+        className="size-8 focus-visible:ring-ring"
       >
-        <Pencil className="size-4" />
+        <Pencil className="size-3.5" aria-hidden />
       </Button>
       <Button
+        type="button"
         variant="ghost"
-        size={size}
+        size="icon"
         aria-label={`Deactivate ${stage.stage_name}`}
         title="Deactivate stage"
         disabled={busy || !flagOn(stage.is_active)}
         onClick={() => onDeactivate(stage)}
-        className="focus-visible:ring-ring"
+        className="size-8 focus-visible:ring-ring"
       >
-        <PowerOff className="size-4" />
+        <PowerOff className="size-3.5" aria-hidden />
       </Button>
     </div>
   );
@@ -198,12 +208,51 @@ export function StageSettings() {
   const [deactivating, setDeactivating] = useState(false);
   const [confirmDeactivate, setConfirmDeactivate] = useState<Stage | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
+  const [pageInput, setPageInput] = useState("1");
 
-  const totalPages = Math.max(1, Math.ceil(stages.length / PAGE_SIZE));
+  useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(ROWS_STORAGE_KEY));
+      if (PAGE_SIZES.includes(saved)) setPageSize(saved);
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  }, []);
+
+  const totalPages = Math.max(1, Math.ceil(stages.length / pageSize));
   const currentPage = Math.min(page, totalPages);
-  const offset = (currentPage - 1) * PAGE_SIZE;
-  const visible = stages.slice(offset, offset + PAGE_SIZE);
+  const offset = (currentPage - 1) * pageSize;
+  const visible = stages.slice(offset, offset + pageSize);
   const nextOrder = stages.reduce((max, stage) => Math.max(max, stage.stage_order), 0) + 1;
+  const canSubmit = form.stage_code.trim().length > 0 && form.stage_name.trim().length > 0;
+
+  useEffect(() => {
+    setPageInput(String(currentPage));
+  }, [currentPage]);
+
+  const handlePageSizeChange = (value: string) => {
+    const next = Number(value);
+    if (!PAGE_SIZES.includes(next)) return;
+    setPageSize(next);
+    setPage(1);
+    try {
+      window.localStorage.setItem(ROWS_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  };
+
+  const commitPageJump = () => {
+    const parsed = Number.parseInt(pageInput.trim(), 10);
+    if (!Number.isFinite(parsed)) {
+      setPageInput(String(currentPage));
+      return;
+    }
+    const clamped = Math.min(Math.max(1, parsed), totalPages);
+    setPage(clamped);
+    setPageInput(String(clamped));
+  };
 
   const openCreate = () => {
     setForm({ ...EMPTY_FORM });
@@ -269,182 +318,260 @@ export function StageSettings() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-screen-2xl space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="grid gap-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Stage settings</h1>
-          <p className="text-sm text-muted-foreground">
-            Order sets the pipeline sequence. Won and lost stages close a lead.
-          </p>
+    <div className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-col gap-3">
+      {/* Slim flat toolbar matching Board and Pool */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="text-base font-semibold tracking-tight">Pipeline stages</h1>
+          <span
+            className="text-xs tabular-nums text-muted-foreground"
+            aria-live="polite"
+          >
+            {isLoading && stages.length === 0
+              ? "—"
+              : `${stages.length} ${stages.length === 1 ? "stage" : "stages"}`}
+          </span>
         </div>
-        <Button onClick={openCreate} className="min-h-11 shrink-0 md:min-h-0">
-          <Plus className="size-4" />
-          New stage
-        </Button>
-      </header>
+        <div className="flex items-center gap-1.5 sm:ml-auto">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            aria-label="Refresh stages"
+            title="Refresh stages"
+            disabled={isLoading || reordering}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw className={cn("size-3.5", isLoading && "animate-spin")} aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={openCreate}
+            className="h-8 gap-1.5 px-3 text-xs"
+          >
+            <Plus className="size-3.5" aria-hidden />
+            Add stage
+          </Button>
+        </div>
+      </div>
 
-      <Card className="gap-0 overflow-hidden rounded-2xl border-border/50 py-0 shadow-sm">
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="space-y-2 p-6">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
+      <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
+        {isLoading ? (
+          <div className="space-y-2 p-4" aria-label="Loading stages" aria-busy="true">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-9 w-full" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="p-4">
+            <Alert variant="destructive">
+              <AlertTriangle />
+              <AlertTitle>Could not load stages</AlertTitle>
+              <AlertDescription className="space-y-2">
+                <p>{error}</p>
+                <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs" onClick={() => void refresh()}>
+                  <RefreshCw className="size-3.5" aria-hidden />
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : stages.length === 0 ? (
+          <div className="p-6">
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Layers />
+                </EmptyMedia>
+                <EmptyTitle>No stages yet</EmptyTitle>
+                <EmptyDescription>Create the first pipeline stage to start tracking leads.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button size="sm" onClick={openCreate} className="h-8 gap-1.5 px-3 text-xs">
+                  <Plus className="size-3.5" aria-hidden />
+                  Add stage
+                </Button>
+              </EmptyContent>
+            </Empty>
+          </div>
+        ) : (
+          <>
+            <ul className="divide-y divide-border md:hidden">
+              {visible.map((stage, i) => (
+                <li key={stage.stage_id} className="flex flex-col gap-2.5 p-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium break-words">{stage.stage_name}</p>
+                      <p className="font-mono text-xs text-muted-foreground break-words">{stage.stage_code}</p>
+                    </div>
+                    <StageStatus stage={stage} />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground tabular-nums">Order {stage.stage_order}</span>
+                    <StageActions
+                      stage={stage}
+                      index={offset + i}
+                      total={stages.length}
+                      busy={reordering}
+                      onMove={(idx, dir) => void move(idx, dir)}
+                      onEdit={openEdit}
+                      onDeactivate={setConfirmDeactivate}
+                    />
+                  </div>
+                </li>
               ))}
-            </div>
-          ) : error ? (
-            <div className="p-6">
-              <Alert variant="destructive">
-                <AlertTriangle />
-                <AlertTitle>Could not load stages</AlertTitle>
-                <AlertDescription>
-                  <p>{error}</p>
-                  <Button variant="outline" size="sm" onClick={() => void refresh()}>
-                    <RefreshCw className="size-4" />
-                    Retry
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            </div>
-          ) : stages.length === 0 ? (
-            <div className="p-6">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Layers />
-                  </EmptyMedia>
-                  <EmptyTitle>No stages yet</EmptyTitle>
-                  <EmptyDescription>Create the first pipeline stage to start tracking leads.</EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button onClick={openCreate} className="min-h-11 md:min-h-0">
-                    <Plus className="size-4" />
-                    New stage
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            </div>
-          ) : (
-            <>
-              <ul className="divide-y divide-border md:hidden">
-                {visible.map((stage, i) => (
-                  <li key={stage.stage_id} className="flex flex-col gap-3 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-medium break-words">{stage.stage_name}</p>
-                        <p className="font-mono text-xs text-muted-foreground break-words">{stage.stage_code}</p>
-                      </div>
-                      <StageStatus stage={stage} />
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-muted-foreground tabular-nums">Order {stage.stage_order}</span>
-                      <StageActions
-                        stage={stage}
-                        index={offset + i}
-                        total={stages.length}
-                        busy={reordering}
-                        size="icon"
-                        onMove={(idx, dir) => void move(idx, dir)}
-                        onEdit={openEdit}
-                        onDeactivate={setConfirmDeactivate}
-                      />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+            </ul>
 
-              <div className="hidden md:block [&_td]:px-4 [&_td]:py-3 [&_th]:px-4 [&_th]:py-3">
-                <Table className="min-w-2xl">
-                  <TableHeader className="bg-muted/30">
-                    <TableRow>
-                      <TableHead className="w-16">Order</TableHead>
-                      <TableHead className="w-40">Code</TableHead>
-                      <TableHead>Name</TableHead>
-                      <TableHead className="w-44">Status</TableHead>
-                      <TableHead className="w-44 text-center">Actions</TableHead>
+            <div className="hidden overflow-x-auto md:block">
+              <Table className="min-w-2xl [&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4">
+                <TableHeader className="bg-muted/35">
+                  <TableRow>
+                    <TableHead className="w-20 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Order
+                    </TableHead>
+                    <TableHead className="w-44 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Code
+                    </TableHead>
+                    <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Name
+                    </TableHead>
+                    <TableHead className="w-44 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Status
+                    </TableHead>
+                    <TableHead className="w-44 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Actions
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visible.map((stage, i) => (
+                    <TableRow key={stage.stage_id} className="transition-colors hover:bg-muted/30">
+                      <TableCell className="py-2.5 font-medium tabular-nums">{stage.stage_order}</TableCell>
+                      <TableCell className="max-w-44 truncate py-2.5 font-mono text-xs" title={stage.stage_code}>
+                        {stage.stage_code}
+                      </TableCell>
+                      <TableCell className="max-w-72 truncate py-2.5 font-medium" title={stage.stage_name}>
+                        {stage.stage_name}
+                      </TableCell>
+                      <TableCell className="py-2.5">
+                        <StageStatus stage={stage} />
+                      </TableCell>
+                      <TableCell className="py-2.5 text-right">
+                        <StageActions
+                          stage={stage}
+                          index={offset + i}
+                          total={stages.length}
+                          busy={reordering}
+                          onMove={(idx, dir) => void move(idx, dir)}
+                          onEdit={openEdit}
+                          onDeactivate={setConfirmDeactivate}
+                        />
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {visible.map((stage, i) => (
-                      <TableRow key={stage.stage_id}>
-                        <TableCell className="font-medium tabular-nums">{stage.stage_order}</TableCell>
-                        <TableCell className="max-w-40 truncate font-mono text-xs" title={stage.stage_code}>
-                          {stage.stage_code}
-                        </TableCell>
-                        <TableCell className="max-w-64 truncate" title={stage.stage_name}>
-                          {stage.stage_name}
-                        </TableCell>
-                        <TableCell>
-                          <StageStatus stage={stage} />
-                        </TableCell>
-                        <TableCell>
-                          <StageActions
-                            stage={stage}
-                            index={offset + i}
-                            total={stages.length}
-                            busy={reordering}
-                            onMove={(idx, dir) => void move(idx, dir)}
-                            onEdit={openEdit}
-                            onDeactivate={setConfirmDeactivate}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
 
-              <div className="flex flex-col gap-2 border-t bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {totalPages <= 1
-                    ? `${stages.length} ${stages.length === 1 ? "stage" : "stages"}`
-                    : `Showing ${offset + 1}-${offset + visible.length} of ${stages.length}`}
-                </p>
-                {totalPages > 1 && (
-                  <div className="flex items-center gap-2">
+            {/* Standard pagination footer */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-4 py-2.5">
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Showing {offset + 1}–{offset + visible.length} of {stages.length}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="stages-page-size" className="text-xs whitespace-nowrap text-muted-foreground">
+                    Rows per page
+                  </label>
+                  <Select value={String(pageSize)} onValueChange={handlePageSizeChange} disabled={reordering}>
+                    <SelectTrigger
+                      id="stages-page-size"
+                      className="h-8 w-[72px] px-2.5 text-xs"
+                      aria-label="Rows per page"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60">
+                      {PAGE_SIZES.map((size) => (
+                        <SelectItem key={size} value={String(size)}>
+                          {size}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {totalPages > 1 ? (
+                  <div className="flex items-center gap-1.5">
                     <Button
+                      type="button"
                       variant="outline"
-                      size="sm"
-                      className="min-h-11 md:min-h-0"
+                      size="icon"
+                      className="size-8"
                       aria-label="Previous page"
                       disabled={currentPage <= 1}
                       onClick={() => setPage(currentPage - 1)}
                     >
-                      <ChevronLeft className="size-4" />
+                      <ChevronLeft className="size-3.5" aria-hidden />
                     </Button>
-                    <span className="text-xs text-muted-foreground">
-                      Page {currentPage} of {totalPages}
+                    <Input
+                      aria-label="Page number"
+                      inputMode="numeric"
+                      value={pageInput}
+                      onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
+                      onBlur={commitPageJump}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitPageJump();
+                        }
+                      }}
+                      className="h-8 w-12 px-1.5 text-center text-xs tabular-nums"
+                    />
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      of {totalPages}
                     </span>
                     <Button
+                      type="button"
                       variant="outline"
-                      size="sm"
-                      className="min-h-11 md:min-h-0"
+                      size="icon"
+                      className="size-8"
                       aria-label="Next page"
                       disabled={currentPage >= totalPages}
                       onClick={() => setPage(currentPage + 1)}
                     >
-                      <ChevronRight className="size-4" />
+                      <ChevronRight className="size-3.5" aria-hidden />
                     </Button>
                   </div>
-                )}
+                ) : null}
               </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
+            </div>
+          </>
+        )}
+      </div>
 
-      <Dialog open={dialog !== null} onOpenChange={(open) => !open && setDialog(null)}>
-        <DialogContent className="w-[95vw] max-h-[85vh] flex flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-lg">
-          <DialogHeader className="px-6 pt-6">
-            <DialogTitle className="line-clamp-1">{dialog?.mode === "edit" ? "Edit stage" : "New stage"}</DialogTitle>
+      <Dialog
+        open={dialog !== null}
+        onOpenChange={(open) => {
+          if (submitting) return;
+          if (!open) setDialog(null);
+        }}
+      >
+        <DialogContent className="flex max-h-[85vh] w-[95vw] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[500px]">
+          <DialogHeader className="shrink-0 border-b px-6 py-4">
+            <DialogTitle className="line-clamp-1">
+              {dialog?.mode === "edit" ? "Edit stage" : "Add stage"}
+            </DialogTitle>
             <DialogDescription>
               {dialog?.mode === "edit"
-                ? "Rename the stage or change what it means. Position is set with the arrows in the table."
+                ? "Rename the stage or update its behavior. Position is set with the order arrows."
                 : "Add a step to the telemarketing pipeline. It is appended to the end of the order."}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-4">
-              <div className="grid gap-2">
+              <div className="grid gap-1.5">
                 <Label htmlFor="stage-code">
                   Code <span className="text-destructive">*</span>
                 </Label>
@@ -454,17 +581,18 @@ export function StageSettings() {
                   onChange={(e) => setField("stage_code", e.target.value)}
                   placeholder="e.g. qualification"
                   maxLength={64}
+                  disabled={submitting}
                   aria-required="true"
                   aria-invalid={Boolean(errors.stage_code)}
                   aria-describedby={errors.stage_code ? "stage-code-error" : undefined}
                 />
-                {errors.stage_code && (
+                {errors.stage_code ? (
                   <p id="stage-code-error" className="text-xs text-destructive">
                     {errors.stage_code}
                   </p>
-                )}
+                ) : null}
               </div>
-              <div className="grid gap-2">
+              <div className="grid gap-1.5">
                 <Label htmlFor="stage-name">
                   Name <span className="text-destructive">*</span>
                 </Label>
@@ -474,15 +602,16 @@ export function StageSettings() {
                   onChange={(e) => setField("stage_name", e.target.value)}
                   placeholder="e.g. Qualification"
                   maxLength={191}
+                  disabled={submitting}
                   aria-required="true"
                   aria-invalid={Boolean(errors.stage_name)}
                   aria-describedby={errors.stage_name ? "stage-name-error" : undefined}
                 />
-                {errors.stage_name && (
+                {errors.stage_name ? (
                   <p id="stage-name-error" className="text-xs text-destructive">
                     {errors.stage_name}
                   </p>
-                )}
+                ) : null}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <FlagRow
@@ -512,14 +641,14 @@ export function StageSettings() {
                 onCheckedChange={(checked) => setField("is_active", checked)}
               />
             </div>
-            <DialogFooter className="border-t bg-muted/20 px-6 py-4">
+            <DialogFooter className="shrink-0 justify-end border-t bg-muted/20 px-6 py-4">
               <DialogClose asChild>
                 <Button type="button" variant="outline" disabled={submitting}>
                   Cancel
                 </Button>
               </DialogClose>
-              <Button type="submit" disabled={submitting}>
-                {submitting && <Loader2 className="size-4 animate-spin" />}
+              <Button type="submit" disabled={submitting || !canSubmit}>
+                {submitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
                 {dialog?.mode === "edit" ? "Save changes" : "Create stage"}
               </Button>
             </DialogFooter>
@@ -527,7 +656,13 @@ export function StageSettings() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={confirmDeactivate !== null} onOpenChange={(open) => !open && setConfirmDeactivate(null)}>
+      <AlertDialog
+        open={confirmDeactivate !== null}
+        onOpenChange={(open) => {
+          if (deactivating) return;
+          if (!open) setConfirmDeactivate(null);
+        }}
+      >
         <AlertDialogContent size="sm" className="w-[95vw] rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>Deactivate stage?</AlertDialogTitle>
@@ -538,7 +673,7 @@ export function StageSettings() {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deactivating}>Cancel</AlertDialogCancel>
             <AlertDialogAction variant="destructive" disabled={deactivating} onClick={(e) => void handleDeactivate(e)}>
-              {deactivating ? <Loader2 className="size-4 animate-spin" /> : <PowerOff className="size-4" />}
+              {deactivating ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <PowerOff className="size-4" aria-hidden />}
               Deactivate
             </AlertDialogAction>
           </AlertDialogFooter>

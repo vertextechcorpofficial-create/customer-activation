@@ -22,6 +22,10 @@ const PoolQuerySchema = z.object({
     .enum(["0", "1", "true", "false"])
     .optional()
     .transform((value) => value === "1" || value === "true"),
+  includeCold: z
+    .enum(["0", "1", "true", "false"])
+    .optional()
+    .transform((value) => value === "1" || value === "true"),
 });
 
 /** Open pool leads — pass `includeClosed=1` to list closed stages too. Claiming never removes a lead from here. */
@@ -44,6 +48,7 @@ export async function GET(req: NextRequest) {
     productId: absent(query.get("productId")),
     sort: absent(query.get("sort")),
     includeClosed: absent(query.get("includeClosed")),
+    includeCold: absent(query.get("includeCold")),
   });
   if (!parsed.success)
     return NextResponse.json(

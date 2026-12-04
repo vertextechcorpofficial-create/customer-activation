@@ -14,6 +14,8 @@ import type { LeadAgent, LeadView, Stage } from "../types/pipeline.schema";
 export interface PoolLead extends LeadView {
   claimed_by_me: boolean;
   claimant_count: number;
+  pending_target_stage_name?: string | null;
+  is_cold: boolean;
 }
 
 export interface PoolResult {
@@ -37,6 +39,18 @@ export interface ClaimsView {
 
 function phNow(): string {
   return new Date().toLocaleString("sv-SE", { timeZone: "Asia/Manila" });
+}
+
+function coldCutoffPht(): string {
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - 3);
+  return cutoff.toLocaleString("sv-SE", { timeZone: "Asia/Manila" });
+}
+
+function isLeadCold(lead: Pick<LeadView, "last_activity_at" | "updated_at" | "created_at">, cutoff: string): boolean {
+  const lastMoved = lead.last_activity_at || lead.updated_at || lead.created_at;
+  if (!lastMoved) return false;
+  return lastMoved < cutoff;
 }
 
 /**
@@ -76,10 +90,12 @@ async function poolStageIds(includeClosed?: boolean): Promise<number[]> {
   );
 }
 
-/** The target lead's stage, or null when the lead (or stage) is gone. */
-async function leadStage(leadId: number): Promise<Stage | null> {
-  const lead = checked<{ data: { stage_id: number } | null }>(
-    await dFetch(`/items/telemarketing_lead/${leadId}?fields=stage_id`),
+/** The target lead's lock state (stage + pending verification), or null when missing. */
+async function leadLockState(
+  leadId: number,
+): Promise<{ stage: Stage | null; pendingVerificationId: number | null } | null> {
+  const lead = checked<{ data: { stage_id: number; pending_verification_id?: number | null } | null }>(
+    await dFetch(`/items/telemarketing_lead/${leadId}?fields=stage_id,pending_verification_id`),
     "load lead",
   ).data;
   if (!lead) return null;
@@ -87,7 +103,46 @@ async function leadStage(leadId: number): Promise<Stage | null> {
     await dFetch(`/items/telemarketing_stage/${lead.stage_id}?fields=stage_id,is_won,is_lost`),
     "load stage",
   ).data;
-  return stage;
+  return { stage, pendingVerificationId: lead.pending_verification_id ?? null };
+}
+
+/** Batch-resolve pending target stage names for leads under verification (zero N+1). */
+async function resolvePendingStageNames(
+  leads: Array<{ pending_verification_id?: number | null }>,
+): Promise<Map<number, string>> {
+  const verifIds = [
+    ...new Set(
+      leads
+        .map((l) => l.pending_verification_id)
+        .filter((id): id is number => typeof id === "number" && Number.isInteger(id)),
+    ),
+  ];
+  if (verifIds.length === 0) return new Map();
+  const verifs = checked<{ data: Array<{ verification_id: number; requested_stage_id: number }> }>(
+    await dFetch(
+      `/items/telemarketing_terminal_verification?filter=${encodeURIComponent(
+        JSON.stringify({ verification_id: { _in: verifIds } }),
+      )}&limit=-1&fields=verification_id,requested_stage_id`,
+    ),
+    "load pending verifications",
+  ).data;
+  const stageIds = [...new Set((verifs ?? []).map((v) => v.requested_stage_id))];
+  if (stageIds.length === 0) return new Map();
+  const stages = checked<{ data: Array<{ stage_id: number; stage_name: string }> }>(
+    await dFetch(
+      `/items/telemarketing_stage?filter=${encodeURIComponent(
+        JSON.stringify({ stage_id: { _in: stageIds } }),
+      )}&limit=${STAGE_CAP}&fields=stage_id,stage_name`,
+    ),
+    "load stage names",
+  ).data;
+  const stageMap = new Map((stages ?? []).map((s) => [s.stage_id, s.stage_name]));
+  const result = new Map<number, string>();
+  for (const v of verifs ?? []) {
+    const name = stageMap.get(v.requested_stage_id);
+    if (name) result.set(v.verification_id, name);
+  }
+  return result;
 }
 
 /** Sort keys the pool listing understands. Code and company sort in Directus; claimants sorts in memory after annotation. */
@@ -102,6 +157,7 @@ export interface PoolFilters {
   productId?: number;
   sort?: PoolSort;
   includeClosed?: boolean;
+  includeCold?: boolean;
 }
 
 /** Pool leads, annotated with the caller's claim state. Closed stages are only listed when `includeClosed` is set. */
@@ -121,8 +177,17 @@ export async function listPool(args: PoolFilters): Promise<PoolResult> {
   if (effectiveStages.length === 0) {
     return { items: [], meta: { total: 0, page, limit } };
   }
+  const cutoff = coldCutoffPht();
   const clauses: Record<string, unknown>[] = [{ stage_id: { _in: effectiveStages } }];
   if (args.productId !== undefined) clauses.push({ product_id: { _eq: args.productId } });
+  if (!args.includeCold) {
+    clauses.push({
+      _or: [
+        { last_activity_at: { _gte: cutoff } },
+        { _and: [{ last_activity_at: { _null: true } }, { updated_at: { _gte: cutoff } }] },
+      ],
+    });
+  }
   const search = args.search?.trim();
   if (search) {
     clauses.push({
@@ -158,12 +223,18 @@ export async function listPool(args: PoolFilters): Promise<PoolResult> {
       ).data
     : [];
   const active = claimRows.filter((row) => row.released_at == null);
+  const pendingStageNames = await resolvePendingStageNames(leads);
   const items: PoolLead[] = leads.map((lead) => {
     const claimants = active.filter((row) => row.lead_id === lead.lead_id);
     return {
       ...lead,
       claimed_by_me: claimants.some((row) => row.agent_id === args.agentId),
       claimant_count: claimants.length,
+      pending_target_stage_name:
+        lead.pending_verification_id != null
+          ? (pendingStageNames.get(lead.pending_verification_id) ?? null)
+          : null,
+      is_cold: isLeadCold(lead, cutoff),
     };
   });
   if (args.sort === "claimants" || args.sort === "-claimants") {
@@ -189,8 +260,14 @@ async function findClaimRow(leadId: number, agentId: number): Promise<LeadAgent 
 }
 
 export async function claim(leadId: number, agentId: number, actorId: number | null = null): Promise<LeadAgent> {
-  const stage = await leadStage(leadId);
-  if (stage && isTerminalStage(stage)) throw new ClaimServiceError("Cannot claim a closed lead", 409);
+  const lock = await leadLockState(leadId);
+  if (!lock) throw new ClaimServiceError("Lead not found", 404);
+  if (lock.stage && isTerminalStage(lock.stage)) {
+    throw new ClaimServiceError("Cannot claim a closed lead", 409);
+  }
+  if (lock.pendingVerificationId !== null) {
+    throw new ClaimServiceError("Cannot claim a lead that is under verification", 409);
+  }
   const now = phNow();
   const body = await dFetch("/items/telemarketing_lead_agent", {
     method: "POST",
@@ -231,8 +308,16 @@ export async function claim(leadId: number, agentId: number, actorId: number | n
   return checked<{ data: LeadAgent }>(body, "claim lead").data;
 }
 
-/** Release a claim â€” soft, the row stays and `released_at` is stamped. */
+/** Release a claim — soft, the row stays and `released_at` is stamped. */
 export async function release(leadId: number, agentId: number, actorId: number | null = null): Promise<LeadAgent> {
+  const lock = await leadLockState(leadId);
+  if (!lock) throw new ClaimServiceError("Lead not found", 404);
+  if (lock.stage && isTerminalStage(lock.stage)) {
+    throw new ClaimServiceError("Cannot release a closed lead", 409);
+  }
+  if (lock.pendingVerificationId !== null) {
+    throw new ClaimServiceError("Cannot release a lead that is under verification", 409);
+  }
   const existing = await findClaimRow(leadId, agentId);
   if (!existing) throw new Error("No claim to release");
   const now = phNow();
