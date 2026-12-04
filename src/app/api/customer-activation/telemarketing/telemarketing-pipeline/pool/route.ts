@@ -17,6 +17,7 @@ const PoolQuerySchema = z.object({
   search: z.string().max(191).optional(),
   stageId: z.coerce.number().int().positive().optional(),
   productId: z.coerce.number().int().positive().optional(),
+  tagId: z.coerce.number().int().positive().optional(),
   sort: z.enum(["code", "-code", "company", "-company", "claimants", "-claimants"]).optional(),
   includeClosed: z
     .enum(["0", "1", "true", "false"])
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
     search: absent(query.get("search")),
     stageId: absent(query.get("stageId")),
     productId: absent(query.get("productId")),
+    tagId: absent(query.get("tagId")),
     sort: absent(query.get("sort")),
     includeClosed: absent(query.get("includeClosed")),
     includeCold: absent(query.get("includeCold")),

@@ -33,7 +33,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { StatusPill, type Tone } from "./components/status-pill";
 import { VerificationReviewDialog } from "./components/verification-review-dialog";
 import { useVerifications } from "./hooks/use-verifications";
 import { formatPhtDisplay } from "./utils/pht";
@@ -42,10 +41,26 @@ import type { VerificationItem, VerificationStatus } from "./types/verification.
 const ROWS_STORAGE_KEY = "tm.verification.list.rows";
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 
-function statusTone(status: VerificationItem["verification_status"]): Tone {
-  if (status === "approved") return "success";
-  if (status === "rejected") return "destructive";
-  return "warning";
+const STATUS_TABS: Array<{ key: VerificationStatus | "all"; label: string }> = [
+  { key: "pending", label: "Pending" },
+  { key: "approved", label: "Approved" },
+  { key: "rejected", label: "Rejected" },
+  { key: "all", label: "All" },
+];
+
+function StatusIndicator({ status }: { status: VerificationItem["verification_status"] }) {
+  const dotClass =
+    status === "approved"
+      ? "bg-success"
+      : status === "rejected"
+        ? "bg-destructive"
+        : "bg-warning";
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium capitalize text-foreground/85">
+      <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden />
+      {status}
+    </span>
+  );
 }
 
 function readStoredPageSize(): number {
@@ -126,21 +141,13 @@ export function VerificationModule() {
   const endRow = Math.min(total, safePage * pageSize);
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 p-2 sm:p-4">
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
       {/* Anchored Page Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">Verification</h1>
-            <StatusPill
-              tone={pendingCount > 0 ? "warning" : "neutral"}
-              className="tabular-nums"
-            >
-              {pendingCount} pending
-            </StatusPill>
-          </div>
+          <h1 className="text-xl font-semibold tracking-tight">Verification</h1>
           <p className="text-sm text-muted-foreground">
-            Review terminal stage transition requests and supporting proof before finalizing deals.
+            Review terminal stage requests and supporting proof before finalizing deals.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -172,7 +179,7 @@ export function VerificationModule() {
       ) : null}
 
       <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
-        {/* Integrated card toolbar */}
+        {/* Integrated toolbar: Search + Segmented Status Filter */}
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5">
           <div className="relative w-full sm:w-64">
             <Search
@@ -198,46 +205,60 @@ export function VerificationModule() {
             ) : null}
           </div>
 
-          <Select
-            value={status}
-            onValueChange={(value) => {
-              setStatus(value as VerificationStatus | "all");
-              setPage(1);
-            }}
+          <div
+            role="group"
+            aria-label="Filter by verification status"
+            className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
           >
-            <SelectTrigger
-              className="h-8 w-full bg-background px-2.5 text-xs sm:w-36"
-              aria-label="Filter by status"
-            >
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="approved">Approved</SelectItem>
-              <SelectItem value="rejected">Rejected</SelectItem>
-              <SelectItem value="all">All statuses</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            {hasFilters ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 gap-1 px-2 text-xs text-muted-foreground"
-                onClick={resetFilters}
-              >
-                <RotateCcw className="size-3" aria-hidden />
-                Reset
-              </Button>
-            ) : null}
-            {!isLoading ? (
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {total} {total === 1 ? "request" : "requests"}
-              </span>
-            ) : null}
+            {STATUS_TABS.map((tab) => {
+              const active = status === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setStatus(tab.key);
+                    setPage(1);
+                  }}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                    active
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  {tab.key === "pending" && pendingCount > 0 ? (
+                    <span
+                      className={cn(
+                        "rounded px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums",
+                        active
+                          ? "bg-warning/20 text-warning"
+                          : "bg-warning/15 text-warning",
+                      )}
+                    >
+                      {pendingCount}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
+
+          {hasFilters ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1 px-2 text-xs text-muted-foreground sm:ml-auto"
+              onClick={resetFilters}
+            >
+              <RotateCcw className="size-3" aria-hidden />
+              Reset
+            </Button>
+          ) : null}
         </div>
+
         {isLoading ? (
           <div className="space-y-2.5 p-4" aria-live="polite">
             {[0, 1, 2, 3, 4].map((i) => (
@@ -257,177 +278,194 @@ export function VerificationModule() {
         ) : (
           <>
             {/* Mobile card fallback */}
-            <ul className="divide-y divide-border xl:hidden">
+            <ul className="divide-y divide-border lg:hidden">
               {items.map((item) => (
-                <li key={item.verification_id} className="space-y-2.5 p-4">
+                <li
+                  key={item.verification_id}
+                  onClick={() => setSelected(item)}
+                  className="cursor-pointer space-y-2.5 p-4 transition-colors hover:bg-muted/30"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-sm font-medium">{item.company_name}</p>
-                      <p className="font-mono text-xs text-muted-foreground">{item.lead_code}</p>
+                      <p className="text-xs text-muted-foreground">
+                        <span className="font-mono">{item.lead_code}</span> · {item.agent_name}
+                      </p>
                     </div>
-                    <StatusPill tone={statusTone(item.verification_status)} className="capitalize">
-                      {item.verification_status}
-                    </StatusPill>
+                    <StatusIndicator status={item.verification_status} />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <StatusPill tone="neutral">{item.from_stage_name}</StatusPill>
+                    <span className="text-muted-foreground">{item.from_stage_name}</span>
                     <ArrowRight className="size-3 text-muted-foreground" aria-hidden />
-                    <StatusPill tone={item.requested_is_won ? "success" : "destructive"}>
+                    <span
+                      className={cn(
+                        "rounded-md px-2 py-0.5 font-medium",
+                        item.requested_is_won
+                          ? "bg-success/10 text-success"
+                          : "bg-destructive/10 text-destructive",
+                      )}
+                    >
                       {item.requested_stage_name}
-                    </StatusPill>
+                    </span>
                   </div>
 
-                  <p className="break-words text-xs text-muted-foreground">{item.comment}</p>
-
-                  {item.proof_filename ? (
-                    <p className="inline-flex items-center gap-1 break-all text-xs text-muted-foreground">
-                      <Paperclip className="size-3.5 shrink-0" aria-hidden />
-                      <span>{item.proof_filename}</span>
-                    </p>
-                  ) : null}
+                  <p className="line-clamp-2 break-words text-xs text-muted-foreground">
+                    {item.comment}
+                  </p>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs text-muted-foreground">
-                    <span className="tabular-nums">
-                      {item.agent_name} · {formatPhtDisplay(item.created_at)}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant={item.verification_status === "pending" ? "default" : "outline"}
-                      className="min-h-11 gap-1.5 px-3 text-xs md:min-h-0 md:h-8"
-                      onClick={() => setSelected(item)}
-                    >
-                      <Eye className="size-3.5" aria-hidden />
-                      {item.verification_status === "pending" ? "Review" : "View"}
-                    </Button>
+                    <span className="tabular-nums">{formatPhtDisplay(item.created_at)}</span>
+                    {item.proof_filename ? (
+                      <span className="inline-flex max-w-44 items-center gap-1 truncate">
+                        <Paperclip className="size-3 shrink-0" aria-hidden />
+                        <span className="truncate">{item.proof_filename}</span>
+                      </span>
+                    ) : null}
                   </div>
                 </li>
               ))}
             </ul>
 
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto xl:block">
-              <Table className="min-w-[960px] [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
+            <div className="hidden overflow-x-auto lg:block">
+              <Table className="min-w-[820px] [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
                 <TableHeader>
                   <TableRow className="bg-muted/35 hover:bg-muted/35">
                     <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Lead
                     </TableHead>
-                    <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <TableHead className="w-[230px] py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Transition
                     </TableHead>
                     <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Agent
+                      Comment &amp; proof
                     </TableHead>
-                    <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Comment
-                    </TableHead>
-                    <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Proof
-                    </TableHead>
-                    <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <TableHead className="w-40 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Submitted
                     </TableHead>
-                    <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <TableHead className="w-28 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Status
                     </TableHead>
-                    <TableHead className="w-[116px] py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Action
+                    <TableHead className="w-24 py-2.5 text-right">
+                      <span className="sr-only">Action</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {items.map((item) => (
-                    <TableRow
-                      key={item.verification_id}
-                      className="transition-colors hover:bg-muted/30"
-                    >
-                      <TableCell className="max-w-[220px] py-2.5">
-                        <span className="block truncate font-medium" title={item.company_name}>
-                          {item.company_name}
-                        </span>
-                        <span
-                          className="block truncate font-mono text-xs text-muted-foreground"
-                          title={item.lead_code}
-                        >
-                          {item.lead_code}
-                        </span>
-                      </TableCell>
-                      <TableCell className="max-w-[240px] py-2.5">
-                        <div className="flex items-center gap-1.5">
-                          <StatusPill
-                            tone="neutral"
-                            className="max-w-[100px] truncate"
-                            title={item.from_stage_name}
+                  {items.map((item) => {
+                    const isPending = item.verification_status === "pending";
+                    return (
+                      <TableRow
+                        key={item.verification_id}
+                        onClick={() => setSelected(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelected(item);
+                          }
+                        }}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${isPending ? "Review" : "View"} verification for ${item.company_name}`}
+                        className="group cursor-pointer transition-colors hover:bg-muted/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        <TableCell className="max-w-[240px] py-3">
+                          <span
+                            className="block truncate text-sm font-medium text-foreground"
+                            title={item.company_name}
                           >
-                            {item.from_stage_name}
-                          </StatusPill>
-                          <ArrowRight
-                            className="size-3 shrink-0 text-muted-foreground"
-                            aria-hidden
-                          />
-                          <StatusPill
-                            tone={item.requested_is_won ? "success" : "destructive"}
-                            className="max-w-[110px] truncate"
-                            title={item.requested_stage_name}
+                            {item.company_name}
+                          </span>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <span className="shrink-0 font-mono text-[11px]" title={item.lead_code}>
+                              {item.lead_code}
+                            </span>
+                            <span aria-hidden className="text-border">
+                              ·
+                            </span>
+                            <span className="truncate" title={item.agent_name}>
+                              {item.agent_name}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="py-3">
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <span
+                              className="max-w-[96px] truncate text-muted-foreground"
+                              title={item.from_stage_name}
+                            >
+                              {item.from_stage_name}
+                            </span>
+                            <ArrowRight
+                              className="size-3 shrink-0 text-muted-foreground/70"
+                              aria-hidden
+                            />
+                            <span
+                              className={cn(
+                                "max-w-[110px] truncate rounded-md px-2 py-0.5 font-medium",
+                                item.requested_is_won
+                                  ? "bg-success/10 text-success"
+                                  : "bg-destructive/10 text-destructive",
+                              )}
+                              title={item.requested_stage_name}
+                            >
+                              {item.requested_stage_name}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="max-w-[300px] py-3">
+                          <span
+                            className="block truncate text-xs text-foreground/85"
+                            title={item.comment}
                           >
-                            {item.requested_stage_name}
-                          </StatusPill>
-                        </div>
-                      </TableCell>
-                      <TableCell className="max-w-[160px] py-2.5">
-                        <span className="block truncate text-sm" title={item.agent_name}>
-                          {item.agent_name}
-                        </span>
-                      </TableCell>
-                      <TableCell className="max-w-[260px] py-2.5">
-                        <span
-                          className="line-clamp-2 whitespace-normal break-words text-sm text-muted-foreground"
-                          title={item.comment}
-                        >
-                          {item.comment}
-                        </span>
-                      </TableCell>
-                      <TableCell className="max-w-[160px] py-2.5">
-                        <span
-                          className="inline-flex max-w-full items-center gap-1 truncate text-xs text-muted-foreground"
-                          title={item.proof_filename ?? "Attached proof"}
-                        >
-                          <Paperclip className="size-3.5 shrink-0" aria-hidden />
-                          <span className="truncate">{item.proof_filename ?? "Proof file"}</span>
-                        </span>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap py-2.5 text-xs tabular-nums text-muted-foreground">
-                        {formatPhtDisplay(item.created_at)}
-                      </TableCell>
-                      <TableCell className="py-2.5">
-                        <StatusPill
-                          tone={statusTone(item.verification_status)}
-                          className="capitalize"
-                        >
-                          {item.verification_status}
-                        </StatusPill>
-                      </TableCell>
-                      <TableCell className="py-2.5 text-right">
-                        <Button
-                          size="sm"
-                          variant={item.verification_status === "pending" ? "default" : "outline"}
-                          className="h-8 gap-1.5 px-2.5 text-xs"
-                          onClick={() => setSelected(item)}
-                        >
-                          <Eye className="size-3.5" aria-hidden />
-                          {item.verification_status === "pending" ? "Review" : "View"}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                            {item.comment}
+                          </span>
+                          {item.proof_filename ? (
+                            <span
+                              className="mt-1 inline-flex max-w-full items-center gap-1 text-[11px] text-muted-foreground"
+                              title={item.proof_filename}
+                            >
+                              <Paperclip className="size-3 shrink-0" aria-hidden />
+                              <span className="truncate">{item.proof_filename}</span>
+                            </span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap py-3 text-xs tabular-nums text-muted-foreground">
+                          {formatPhtDisplay(item.created_at)}
+                        </TableCell>
+                        <TableCell className="py-3">
+                          <StatusIndicator status={item.verification_status} />
+                        </TableCell>
+                        <TableCell className="py-3 text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className={cn(
+                              "h-7 gap-1 rounded-md px-2.5 text-xs font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100",
+                              isPending
+                                ? "bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground"
+                                : "bg-muted text-foreground hover:bg-muted/80",
+                            )}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelected(item);
+                            }}
+                          >
+                            <Eye className="size-3.5" aria-hidden />
+                            {isPending ? "Review" : "View"}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
           </>
         )}
 
-        {/* Uniform pagination footer */}
+        {/* QA.MD §11 always-visible pagination footer */}
         {total > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 px-4 py-2.5">
             <span className="text-xs tabular-nums text-muted-foreground">
@@ -450,44 +488,43 @@ export function VerificationModule() {
                 </Select>
               </div>
 
-              {totalPages > 1 ? (
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-8"
-                    aria-label="Previous page"
-                    disabled={safePage <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    <ChevronLeft className="size-4" aria-hidden />
-                  </Button>
-                  <Input
-                    aria-label="Page number"
-                    inputMode="numeric"
-                    value={pageBox}
-                    onChange={(e) => setPageBox(e.target.value)}
-                    onBlur={commitPageBox}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") commitPageBox();
-                    }}
-                    className="h-8 w-12 text-center text-xs tabular-nums"
-                  />
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    of {totalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-8"
-                    aria-label="Next page"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    <ChevronRight className="size-4" aria-hidden />
-                  </Button>
-                </div>
-              ) : null}
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8"
+                  aria-label="Previous page"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="size-4" aria-hidden />
+                </Button>
+                <Input
+                  aria-label="Page number"
+                  inputMode="numeric"
+                  value={pageBox}
+                  disabled={totalPages <= 1}
+                  onChange={(e) => setPageBox(e.target.value)}
+                  onBlur={commitPageBox}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitPageBox();
+                  }}
+                  className="h-8 w-12 text-center text-xs tabular-nums"
+                />
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  of {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8"
+                  aria-label="Next page"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  <ChevronRight className="size-4" aria-hidden />
+                </Button>
+              </div>
             </div>
           </div>
         ) : null}

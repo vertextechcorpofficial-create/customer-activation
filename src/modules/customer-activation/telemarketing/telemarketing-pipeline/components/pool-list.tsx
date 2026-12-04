@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Search,
   Snowflake,
+  Tag,
   UserMinus,
   UserPlus,
   X,
@@ -61,6 +62,44 @@ const ALL = "all";
 const PAGE_SIZES = [10, 25, 50];
 const ROWS_STORAGE_KEY = "tm.pipeline.pool.rows";
 const PRODUCTS_URL = "/api/customer-activation/telemarketing/telemarketing-products";
+const TAGS_URL = "/api/customer-activation/telemarketing/telemarketing-tags?limit=100";
+
+interface TelemarketingTag {
+  tag_id: number;
+  tag_code: string;
+  tag_name: string;
+  color: string | null;
+  is_active: number | boolean;
+}
+
+function useTags() {
+  const [tags, setTags] = useState<TelemarketingTag[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(TAGS_URL, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { success?: boolean; data?: TelemarketingTag[] } | null) => {
+        if (cancelled) return;
+        const rows = Array.isArray(body?.data) ? body.data : [];
+        setTags(
+          rows
+            .filter((t) => Number(t.is_active) === 1)
+            .sort((a, b) => a.tag_name.localeCompare(b.tag_name)),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setTags([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { tags, isLoading };
+}
 
 interface TelemarketingProduct {
   product_id: number;
@@ -417,6 +456,137 @@ function ProductCombobox({
 }
 
 /** Open leads — claim one to start working it. "Show closed" adds read-only terminal rows. */
+function TagCombobox({
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  options: TelemarketingTag[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const showAll = query === "" || "all tags".includes(query);
+  const filtered = query
+    ? options.filter(
+        (tag) =>
+          tag.tag_name.toLowerCase().includes(query) ||
+          tag.tag_code.toLowerCase().includes(query),
+      )
+    : options;
+  const selected = options.find((tag) => String(tag.tag_id) === value);
+  const label = selected?.tag_name ?? "All tags";
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-label="Filter by tag"
+          disabled={disabled}
+          className="h-8 w-full justify-between px-2.5 text-xs font-normal sm:w-40"
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+            {selected?.color ? (
+              <span
+                className="size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: selected.color }}
+                aria-hidden
+              />
+            ) : (
+              <Tag className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+            )}
+            <span
+              className={cn("min-w-0 flex-1 truncate", !selected && "text-muted-foreground")}
+              title={label}
+            >
+              {label}
+            </span>
+          </span>
+          <ChevronsUpDown className="ml-1 size-3.5 shrink-0 opacity-50" aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[260px] max-w-[calc(100vw-2rem)] p-0">
+        <Command shouldFilter={false}>
+          <CommandInput placeholder="Search tags…" value={search} onValueChange={setSearch} />
+          <CommandList
+            className="max-h-64 overflow-y-auto overscroll-contain"
+            onWheel={(e) => e.stopPropagation()}
+          >
+            <CommandEmpty>No tags found.</CommandEmpty>
+            <CommandGroup>
+              {showAll ? (
+                <CommandItem
+                  value={ALL}
+                  onSelect={() => {
+                    onChange(ALL);
+                    setOpen(false);
+                    setSearch("");
+                  }}
+                >
+                  <Check
+                    className={cn("mr-2 size-4 shrink-0", value === ALL ? "opacity-100" : "opacity-0")}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate">All tags</span>
+                </CommandItem>
+              ) : null}
+              {filtered.map((tag) => {
+                const isSelected = value === String(tag.tag_id);
+                return (
+                  <CommandItem
+                    key={tag.tag_id}
+                    value={`${tag.tag_name} ${tag.tag_code} ${tag.tag_id}`}
+                    onSelect={() => {
+                      onChange(String(tag.tag_id));
+                      setOpen(false);
+                      setSearch("");
+                    }}
+                  >
+                    <Check
+                      className={cn("mr-2 size-4 shrink-0", isSelected ? "opacity-100" : "opacity-0")}
+                      aria-hidden
+                    />
+                    <span
+                      className="mr-2 size-2.5 shrink-0 rounded-full border border-border/60"
+                      style={{ backgroundColor: tag.color ?? "transparent" }}
+                      aria-hidden
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate" title={tag.tag_name}>
+                        {tag.tag_name}
+                      </span>
+                      <span
+                        className="block truncate font-mono text-[11px] text-muted-foreground"
+                        title={tag.tag_code}
+                      >
+                        {tag.tag_code}
+                      </span>
+                    </div>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function PoolList() {
   const router = useRouter();
   const pathname = usePathname();
@@ -428,6 +598,7 @@ export function PoolList() {
   const [debouncedSearch] = useDebounce(search, 300);
   const [stageFilter, setStageFilter] = useState<string>(() => searchParams.get("stageId") ?? ALL);
   const [productFilter, setProductFilter] = useState<string>(() => searchParams.get("productId") ?? ALL);
+  const [tagFilter, setTagFilter] = useState<string>(() => searchParams.get("tagId") ?? ALL);
   const [includeClosed, setIncludeClosed] = useState(() => searchParams.get("includeClosed") === "1");
   const [includeCold, setIncludeCold] = useState(() => searchParams.get("includeCold") === "1");
   const [sortKey, setSortKey] = useState<SortKey | null>(() => parseSort(searchParams.get("sort")).key);
@@ -466,6 +637,7 @@ export function PoolList() {
 
   const { stages, isLoading: stagesLoading, error: stagesError } = useStages();
   const { products, isLoading: productsLoading } = useProducts();
+  const { tags, isLoading: tagsLoading } = useTags();
 
   const stageOptions = useMemo(
     () => stages.filter((stage) => Number(stage.is_active) === 1 && (includeClosed || !isTerminalStage(stage))),
@@ -486,6 +658,7 @@ export function PoolList() {
     // Forwarded to the pool endpoint once use-pool carries it — until then the
     // URL still mirrors the filter below.
     productId: productFilter === ALL ? undefined : Number(productFilter),
+    tagId: tagFilter === ALL ? undefined : Number(tagFilter),
     sort,
     page,
     limit: pageSize,
@@ -504,7 +677,7 @@ export function PoolList() {
   // Page-scoped selection never survives a listing change.
   useEffect(() => {
     setSelected(new Map());
-  }, [debouncedSearch, stageFilter, productFilter, includeClosed, includeCold, sort, page, pageSize]);
+  }, [debouncedSearch, stageFilter, productFilter, tagFilter, includeClosed, includeCold, sort, page, pageSize]);
 
   // Mirror the listing into the address bar. replaceState keeps the back
   // button meaning "leave the page" rather than "undo one keystroke".
@@ -513,6 +686,7 @@ export function PoolList() {
     if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
     if (stageFilter !== ALL) params.set("stageId", stageFilter);
     if (productFilter !== ALL) params.set("productId", productFilter);
+    if (tagFilter !== ALL) params.set("tagId", tagFilter);
     if (includeClosed) params.set("includeClosed", "1");
     if (includeCold) params.set("includeCold", "1");
     if (sort) params.set("sort", sort);
@@ -520,16 +694,18 @@ export function PoolList() {
     if (pageSize !== PAGE_SIZES[0]) params.set("limit", String(pageSize));
     const query = params.toString();
     window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
-  }, [debouncedSearch, stageFilter, productFilter, includeClosed, includeCold, sort, page, pageSize, pathname]);
+  }, [debouncedSearch, stageFilter, productFilter, tagFilter, includeClosed, includeCold, sort, page, pageSize, pathname]);
 
   const isActive =
     search.trim() !== "" ||
     stageFilter !== ALL ||
     productFilter !== ALL ||
+    tagFilter !== ALL ||
     sortKey !== null ||
     includeClosed ||
     includeCold;
-  const isFiltered = search.trim() !== "" || stageFilter !== ALL || productFilter !== ALL;
+  const isFiltered =
+    search.trim() !== "" || stageFilter !== ALL || productFilter !== ALL || tagFilter !== ALL;
 
   // The header talks about the pool, not the filter, so a no-match search
   // reads "0 of 12 open leads" instead of claiming the pool is empty.
@@ -594,6 +770,7 @@ export function PoolList() {
     setSearch("");
     setStageFilter(ALL);
     setProductFilter(ALL);
+    setTagFilter(ALL);
     setIncludeClosed(false);
     setIncludeCold(false);
     setSortKey(null);
@@ -691,9 +868,33 @@ export function PoolList() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-col gap-3">
-      {/* Slim flat toolbar matching PipelineBoard */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-2.5">
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
+      {/* Anchored Page Header (no KPI cards) */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <h1 className="text-xl font-semibold tracking-tight">Lead Pool</h1>
+          <p className="text-sm text-muted-foreground">
+            Browse leads across pipeline stages and claim records to work on.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-8 shrink-0"
+            aria-label="Refresh pool"
+            title="Refresh pool"
+            disabled={isLoading}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw className={cn("size-3.5", isLoading && "animate-spin")} aria-hidden />
+          </Button>
+        </div>
+      </div>
+
+      {/* Filter toolbar */}
+      <div className="flex flex-wrap items-center gap-1.5">
         <div className="relative w-full sm:w-52">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -743,6 +944,16 @@ export function PoolList() {
             setPage(1);
           }}
           disabled={productsLoading}
+        />
+        <TagCombobox
+          options={tags}
+          value={tagFilter}
+          onChange={(selectedValue) => {
+            rememberTotal();
+            setTagFilter(selectedValue);
+            setPage(1);
+          }}
+          disabled={tagsLoading}
         />
         <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">
           <Button
@@ -805,18 +1016,6 @@ export function PoolList() {
           >
             {countLabel}
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
-            aria-label="Refresh pool"
-            title="Refresh pool"
-            disabled={isLoading}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw className={cn("size-3.5", isLoading && "animate-spin")} aria-hidden />
-          </Button>
         </div>
       </div>
 
@@ -1128,6 +1327,39 @@ export function PoolList() {
                               >
                                 {lead.company_name}
                               </Link>
+                              {lead.tags && lead.tags.length > 0 ? (
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  {lead.tags.slice(0, 2).map((tag) => (
+                                    <span
+                                      key={tag.tag_id}
+                                      className="inline-flex max-w-24 items-center gap-1 rounded border border-border/50 bg-muted/40 px-1.5 py-0 text-[10px] font-medium text-foreground/85"
+                                      style={
+                                        tag.color
+                                          ? {
+                                              backgroundColor: `${tag.color}18`,
+                                              borderColor: `${tag.color}38`,
+                                            }
+                                          : undefined
+                                      }
+                                      title={tag.tag_name}
+                                    >
+                                      {tag.color ? (
+                                        <span
+                                          className="size-1.5 shrink-0 rounded-full"
+                                          style={{ backgroundColor: tag.color }}
+                                          aria-hidden
+                                        />
+                                      ) : null}
+                                      <span className="truncate">{tag.tag_name}</span>
+                                    </span>
+                                  ))}
+                                  {lead.tags.length > 2 ? (
+                                    <span className="text-[10px] tabular-nums text-muted-foreground">
+                                      +{lead.tags.length - 2}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : null}
                             </TableCell>
                             <TableCell className="max-w-48 py-2.5">
                               <span className="block truncate" title={lead.contact_name ?? undefined}>
@@ -1241,50 +1473,48 @@ export function PoolList() {
                         </SelectContent>
                       </Select>
                     </div>
-                    {pageCount > 1 ? (
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="size-8"
-                          aria-label="Previous page"
-                          disabled={page <= 1 || isLoading || bulkRunning}
-                          onClick={() => setPage((current) => Math.max(1, current - 1))}
-                        >
-                          <ChevronLeft className="size-3.5" aria-hidden />
-                        </Button>
-                        <Input
-                          aria-label="Page number"
-                          inputMode="numeric"
-                          value={pageInput}
-                          disabled={isLoading || bulkRunning}
-                          onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
-                          onBlur={commitPageJump}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              commitPageJump();
-                            }
-                          }}
-                          className="h-8 w-12 px-1.5 text-center text-xs tabular-nums"
-                        />
-                        <span className="text-xs tabular-nums text-muted-foreground">
-                          of {pageCount}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="size-8"
-                          aria-label="Next page"
-                          disabled={page >= pageCount || isLoading || bulkRunning}
-                          onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
-                        >
-                          <ChevronRight className="size-3.5" aria-hidden />
-                        </Button>
-                      </div>
-                    ) : null}
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-8"
+                        aria-label="Previous page"
+                        disabled={page <= 1 || isLoading || bulkRunning}
+                        onClick={() => setPage((current) => Math.max(1, current - 1))}
+                      >
+                        <ChevronLeft className="size-3.5" aria-hidden />
+                      </Button>
+                      <Input
+                        aria-label="Page number"
+                        inputMode="numeric"
+                        value={pageInput}
+                        disabled={pageCount <= 1 || isLoading || bulkRunning}
+                        onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
+                        onBlur={commitPageJump}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitPageJump();
+                          }
+                        }}
+                        className="h-8 w-12 px-1.5 text-center text-xs tabular-nums"
+                      />
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        of {pageCount}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-8"
+                        aria-label="Next page"
+                        disabled={page >= pageCount || isLoading || bulkRunning}
+                        onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+                      >
+                        <ChevronRight className="size-3.5" aria-hidden />
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>

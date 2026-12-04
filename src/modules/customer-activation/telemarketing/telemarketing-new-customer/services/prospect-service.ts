@@ -12,6 +12,9 @@ import { dFetch } from "../utils/directus";
  */
 
 const TABLE = "telemarketing_prospect";
+const LEAD_TABLE = "telemarketing_lead";
+const STAGE_TABLE = "telemarketing_stage";
+const LEAD_TAG_TABLE = "telemarketing_lead_tag";
 
 export interface ProspectFilters {
     search?: string;
@@ -37,9 +40,14 @@ export interface DuplicateMatch {
     label: string;
 }
 
+export interface CreatedPipelineLead {
+    lead_id: number;
+    lead_code: string;
+}
+
 export type CreateProspectResult =
     | { duplicate: true; matched: DuplicateMatch }
-    | { duplicate: false; prospect: Prospect };
+    | { duplicate: false; prospect: Prospect; lead: CreatedPipelineLead | null };
 
 interface DedupeTarget {
     table: string;
@@ -212,6 +220,29 @@ async function nextProspectCode(): Promise<string> {
     return `PR-${String(next).padStart(6, "0")}`;
 }
 
+async function nextLeadCode(): Promise<string> {
+    const body = await dFetch(`/items/${LEAD_TABLE}${qs({ sort: "-lead_id", limit: "1", fields: "lead_id,lead_code" })}`);
+    const last = readList<{ lead_id?: number; lead_code?: string }>(body)[0];
+    const fromCode = Number((last?.lead_code ?? "").replace(/\D/g, ""));
+    const fromId = Number(last?.lead_id ?? 0);
+    const next = Math.max(Number.isFinite(fromCode) ? fromCode : 0, Number.isFinite(fromId) ? fromId : 0) + 1;
+    return `TM-${String(next).padStart(6, "0")}`;
+}
+
+async function resolveFirstActiveStage(): Promise<number | null> {
+    const body = await dFetch(
+        `/items/${STAGE_TABLE}${qs({
+            filter: JSON.stringify({ is_active: { _eq: 1 } }),
+            sort: "stage_order",
+            limit: "1",
+            fields: "stage_id",
+        })}`,
+    );
+    const row = readList<{ stage_id?: number }>(body)[0];
+    const id = Number(row?.stage_id);
+    return Number.isInteger(id) ? id : null;
+}
+
 /**
  * Lists prospects with search/status filters, newest first.
  * @param filters - Search/status filters plus paging.
@@ -305,7 +336,78 @@ export async function createProspect(input: ProspectCreate, userId: number | nul
         console.error("createProspect: Directus rejected the insert", body);
         throw new ProspectServiceError("Could not save the prospect", 500);
     }
-    return { duplicate: false, prospect };
+
+    // Place the new customer directly into the Telemarketing Pipeline (first active stage = New)
+    // and attach any selected tags via `telemarketing_lead_tag`.
+    let createdLead: CreatedPipelineLead | null = null;
+    const stageId = await resolveFirstActiveStage();
+    if (stageId !== null) {
+        let leadBody: unknown = null;
+        for (let attempt = 0; attempt < 3 && !createdLead; attempt += 1) {
+            leadBody = await dFetch(`/items/${LEAD_TABLE}`, {
+                method: "POST",
+                body: JSON.stringify({
+                    lead_code: await nextLeadCode(),
+                    source: "prospecting",
+                    party_kind: "none",
+                    party_id: null,
+                    company_name: input.company_name.trim(),
+                    contact_name: input.contact_name?.trim() || null,
+                    contact_position: input.contact_position?.trim() || null,
+                    mobile: input.mobile?.trim() || null,
+                    email: input.email?.trim().toLowerCase() || null,
+                    address: input.address?.trim() || null,
+                    industry: input.industry?.trim() || null,
+                    product_interest: input.product_interest?.trim() || null,
+                    need: input.need?.trim() || null,
+                    product_id: input.product_id ?? null,
+                    stage_id: stageId,
+                    validation_status: "new",
+                    created_by: userId,
+                    created_at: now,
+                    updated_by: userId,
+                    updated_at: now,
+                }),
+            });
+            const inserted = readData<{ lead_id?: number; lead_code?: string }>(leadBody);
+            if (inserted && typeof inserted.lead_id === "number" && typeof inserted.lead_code === "string") {
+                createdLead = { lead_id: inserted.lead_id, lead_code: inserted.lead_code };
+                break;
+            }
+            if (!isUniqueViolation(leadBody)) break;
+        }
+        if (!createdLead) {
+            console.error("createProspect: Directus rejected the pipeline lead insert", leadBody);
+        } else if (input.tag_ids?.length) {
+            const uniqueTagIds = Array.from(new Set(input.tag_ids));
+            const links = await Promise.allSettled(
+                uniqueTagIds.map((tag_id) =>
+                    dFetch(`/items/${LEAD_TAG_TABLE}`, {
+                        method: "POST",
+                        body: JSON.stringify({
+                            lead_id: createdLead!.lead_id,
+                            tag_id,
+                            tagged_at: now,
+                            tagged_by: userId,
+                            created_by: userId,
+                            created_at: now,
+                            updated_by: userId,
+                            updated_at: now,
+                        }),
+                    }),
+                ),
+            );
+            for (const link of links) {
+                if (link.status === "rejected") {
+                    console.error("createProspect: tag link failed", link.reason);
+                }
+            }
+        }
+    } else {
+        console.error("createProspect: no active pipeline stage found");
+    }
+
+    return { duplicate: false, prospect, lead: createdLead };
 }
 
 /**

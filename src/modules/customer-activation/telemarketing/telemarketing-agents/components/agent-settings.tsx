@@ -16,10 +16,7 @@ import {
     RotateCcw,
     Search,
     SearchX,
-    UserCheck,
     UserPlus,
-    Users,
-    UserX,
     X,
 } from "lucide-react";
 import {
@@ -617,7 +614,6 @@ export function AgentSettings() {
 
     const activeCount = useMemo(() => agents.filter((a) => flagOn(a.is_active)).length, [agents]);
     const inactiveCount = agents.length - activeCount;
-    const isPageSubset = total > agents.length;
     const totalDisplay =
         status !== "all" && collectionTotal > 0 ? collectionTotal : total;
     const canSubmit =
@@ -626,7 +622,7 @@ export function AgentSettings() {
         (dialog?.mode === "edit" || selectedUser !== null);
 
     return (
-        <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 p-2 sm:p-4">
+        <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
             {/* Anchored page header */}
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
@@ -664,81 +660,6 @@ export function AgentSettings() {
                 </div>
             </div>
 
-            {/* Interactive 3-tile summary strip (single status filter — no duplicate dropdown) */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <button
-                    type="button"
-                    onClick={() => handleStatusChange("all")}
-                    aria-pressed={status === "all"}
-                    className={cn(
-                        "flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-left shadow-xs transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        status === "all"
-                            ? "border-primary/40 ring-1 ring-primary/30"
-                            : "border-border/60",
-                    )}
-                >
-                    <div>
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Total agents
-                        </p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                            {error ? "—" : totalDisplay}
-                        </p>
-                    </div>
-                    <div className="rounded-lg bg-primary/10 p-2 text-primary">
-                        <Users className="size-4" aria-hidden />
-                    </div>
-                </button>
-
-                <button
-                    type="button"
-                    onClick={() => handleStatusChange(status === "active" ? "all" : "active")}
-                    aria-pressed={status === "active"}
-                    className={cn(
-                        "flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-left shadow-xs transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        status === "active"
-                            ? "border-primary/40 ring-1 ring-primary/30"
-                            : "border-border/60",
-                    )}
-                >
-                    <div>
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Active{isPageSubset && status === "all" ? " (page)" : ""}
-                        </p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                            {error ? "—" : status === "active" ? total : activeCount}
-                        </p>
-                    </div>
-                    <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-400">
-                        <UserCheck className="size-4" aria-hidden />
-                    </div>
-                </button>
-
-                <button
-                    type="button"
-                    onClick={() => handleStatusChange(status === "inactive" ? "all" : "inactive")}
-                    aria-pressed={status === "inactive"}
-                    className={cn(
-                        "flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-left shadow-xs transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        status === "inactive"
-                            ? "border-primary/40 ring-1 ring-primary/30"
-                            : "border-border/60",
-                    )}
-                >
-                    <div>
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Inactive{isPageSubset && status === "all" ? " (page)" : ""}
-                        </p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-muted-foreground">
-                            {error ? "—" : status === "inactive" ? total : inactiveCount}
-                        </p>
-                    </div>
-                    <div className="rounded-lg bg-muted p-2 text-muted-foreground">
-                        <UserX className="size-4" aria-hidden />
-                    </div>
-                </button>
-            </div>
-
             <AgentsListShell
                 toolbar={
                     <>
@@ -764,6 +685,51 @@ export function AgentSettings() {
                                     <X className="size-3.5" aria-hidden />
                                 </button>
                             ) : null}
+                        </div>
+
+                        <div
+                            role="group"
+                            aria-label="Filter agents by status"
+                            className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+                        >
+                            {(
+                                [
+                                    { key: "all", label: "All", count: totalDisplay },
+                                    {
+                                        key: "active",
+                                        label: "Active",
+                                        count: status === "active" ? total : activeCount,
+                                    },
+                                    {
+                                        key: "inactive",
+                                        label: "Inactive",
+                                        count: status === "inactive" ? total : inactiveCount,
+                                    },
+                                ] as const
+                            ).map((tab) => {
+                                const active = status === tab.key;
+                                return (
+                                    <button
+                                        key={tab.key}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => handleStatusChange(tab.key)}
+                                        className={cn(
+                                            "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                                            active
+                                                ? "bg-background text-foreground shadow-xs"
+                                                : "text-muted-foreground hover:text-foreground",
+                                        )}
+                                    >
+                                        <span>{tab.label}</span>
+                                        {!error ? (
+                                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] leading-none font-medium tabular-nums text-muted-foreground">
+                                                {tab.count}
+                                            </span>
+                                        ) : null}
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">

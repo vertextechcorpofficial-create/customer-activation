@@ -3,12 +3,10 @@
 import { useCallback, useMemo, useState, type FormEvent } from "react";
 import {
     AlertTriangle,
-    CheckCircle2,
     Globe,
     Loader2,
     MoreHorizontal,
     Package,
-    PauseCircle,
     Pencil,
     Plus,
     Power,
@@ -470,7 +468,7 @@ export function ProductSettings() {
         /^\d+$/.test(form.sort_order.trim());
 
     return (
-        <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 p-2 sm:p-4">
+        <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
             {/* Anchored page header */}
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
@@ -508,85 +506,6 @@ export function ProductSettings() {
                 </div>
             </div>
 
-            {/* Interactive 3-tile summary strip (single status filter — no duplicate toggle) */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <button
-                    type="button"
-                    onClick={() => handleStatusFilter("all")}
-                    aria-pressed={statusFilter === "all"}
-                    className={cn(
-                        "flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-left shadow-xs transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        statusFilter === "all"
-                            ? "border-primary/40 ring-1 ring-primary/30"
-                            : "border-border/60",
-                    )}
-                >
-                    <div>
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Total products
-                        </p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                            {error ? "—" : products.length}
-                        </p>
-                    </div>
-                    <div className="rounded-lg bg-primary/10 p-2 text-primary">
-                        <Package className="size-4" aria-hidden />
-                    </div>
-                </button>
-
-                <button
-                    type="button"
-                    onClick={() =>
-                        handleStatusFilter(statusFilter === "active" ? "all" : "active")
-                    }
-                    aria-pressed={statusFilter === "active"}
-                    className={cn(
-                        "flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-left shadow-xs transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        statusFilter === "active"
-                            ? "border-primary/40 ring-1 ring-primary/30"
-                            : "border-border/60",
-                    )}
-                >
-                    <div>
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Active
-                        </p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                            {error ? "—" : activeCount}
-                        </p>
-                    </div>
-                    <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-400">
-                        <CheckCircle2 className="size-4" aria-hidden />
-                    </div>
-                </button>
-
-                <button
-                    type="button"
-                    onClick={() =>
-                        handleStatusFilter(statusFilter === "inactive" ? "all" : "inactive")
-                    }
-                    aria-pressed={statusFilter === "inactive"}
-                    className={cn(
-                        "flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-left shadow-xs transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        statusFilter === "inactive"
-                            ? "border-primary/40 ring-1 ring-primary/30"
-                            : "border-border/60",
-                    )}
-                >
-                    <div>
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Inactive
-                        </p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-muted-foreground">
-                            {error ? "—" : inactiveCount}
-                        </p>
-                    </div>
-                    <div className="rounded-lg bg-muted p-2 text-muted-foreground">
-                        <PauseCircle className="size-4" aria-hidden />
-                    </div>
-                </button>
-            </div>
-
             <ProductsListShell
                 toolbar={
                     <>
@@ -618,6 +537,43 @@ export function ProductSettings() {
                                     <X className="size-3.5" aria-hidden />
                                 </button>
                             ) : null}
+                        </div>
+
+                        <div
+                            role="group"
+                            aria-label="Filter products by status"
+                            className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+                        >
+                            {(
+                                [
+                                    { key: "all", label: "All", count: products.length },
+                                    { key: "active", label: "Active", count: activeCount },
+                                    { key: "inactive", label: "Inactive", count: inactiveCount },
+                                ] as const
+                            ).map((tab) => {
+                                const active = statusFilter === tab.key;
+                                return (
+                                    <button
+                                        key={tab.key}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => handleStatusFilter(tab.key)}
+                                        className={cn(
+                                            "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                                            active
+                                                ? "bg-background text-foreground shadow-xs"
+                                                : "text-muted-foreground hover:text-foreground",
+                                        )}
+                                    >
+                                        <span>{tab.label}</span>
+                                        {!error ? (
+                                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] leading-none font-medium tabular-nums text-muted-foreground">
+                                                {tab.count}
+                                            </span>
+                                        ) : null}
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         <WebsiteFilterCombobox

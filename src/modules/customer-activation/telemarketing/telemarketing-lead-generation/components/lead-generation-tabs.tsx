@@ -1961,70 +1961,44 @@ export function LeadGenerationTabs() {
         </div>
       ) : (
         <>
-          {/* Interactive 3-tile source selector (doubles as tablist + live counts) */}
-          <div
-            role="tablist"
-            aria-label="Lead generation sources"
-            className="grid grid-cols-1 gap-3 sm:grid-cols-3"
-          >
-            {SOURCE_TABS.map((item) => {
-              const isActive = tab === item.key;
-              const Icon = item.icon;
-              const count = tabTotals[item.key];
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  id={`lg-tab-${item.key}`}
-                  aria-selected={isActive}
-                  aria-controls={`lg-panel-${item.key}`}
-                  onClick={() => setTab(item.key)}
-                  className={cn(
-                    "group flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    isActive
-                      ? "border-primary/40 bg-primary/[0.03] ring-1 ring-primary/20 shadow-xs"
-                      : "border-border/60 bg-card hover:border-border hover:bg-muted/30",
-                  )}
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "inline-flex size-6 shrink-0 items-center justify-center rounded-md transition-colors",
-                          isActive
-                            ? "bg-primary/10 text-primary"
-                            : "bg-muted text-muted-foreground group-hover:text-foreground",
-                        )}
-                      >
-                        <Icon className="size-3.5" aria-hidden />
-                      </span>
-                      <span
-                        className={cn(
-                          "truncate text-xs font-semibold",
-                          isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
-                        )}
-                      >
-                        {item.label}
-                      </span>
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">{item.subtitle}</p>
-                  </div>
-                  <span
+          {/* Compact segmented source switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Lead generation sources"
+              className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+            >
+              {SOURCE_TABS.map((item) => {
+                const isActive = tab === item.key;
+                const Icon = item.icon;
+                const count = tabTotals[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="tab"
+                    id={`lg-tab-${item.key}`}
+                    aria-selected={isActive}
+                    aria-controls={`lg-panel-${item.key}`}
+                    onClick={() => setTab(item.key)}
                     className={cn(
-                      "shrink-0 text-xl font-semibold tracking-tight tabular-nums",
-                      typeof count === "number"
-                        ? isActive
-                          ? "text-foreground"
-                          : "text-foreground/80"
-                        : "text-muted-foreground/40",
+                      "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      isActive
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {typeof count === "number" ? count.toLocaleString() : "—"}
-                  </span>
-                </button>
-              );
-            })}
+                    <Icon className="size-3.5 shrink-0" aria-hidden />
+                    <span>{item.label}</span>
+                    {typeof count === "number" ? (
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] leading-none font-medium tabular-nums text-muted-foreground">
+                        {count.toLocaleString()}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Unified table card with integrated toolbar */}

@@ -13,9 +13,14 @@ export interface DuplicateMatch {
     label: string;
 }
 
+export interface CreatedProspectRecord extends Prospect {
+    lead_id?: number | null;
+    lead_code?: string | null;
+}
+
 export type ProspectCreateOutcome =
     | { duplicate: true; matched: DuplicateMatch }
-    | { duplicate: false; prospect: Prospect };
+    | { duplicate: false; prospect: CreatedProspectRecord };
 
 interface Envelope<T> {
     success: boolean;
@@ -34,7 +39,7 @@ export async function createProspect(input: ProspectCreate): Promise<ProspectCre
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
     });
-    const body = (await res.json().catch(() => null)) as (Envelope<Prospect> & {
+    const body = (await res.json().catch(() => null)) as (Envelope<CreatedProspectRecord> & {
         errors?: { duplicate?: DuplicateMatch };
     }) | null;
     if (res.status === 409) {
@@ -42,5 +47,5 @@ export async function createProspect(input: ProspectCreate): Promise<ProspectCre
         return { duplicate: true, matched: matched ?? { table: "", id: 0, label: messageOf(body, 409) } };
     }
     if (!res.ok || !body?.success) throw new Error(messageOf(body, res.status));
-    return { duplicate: false, prospect: body.data as Prospect };
+    return { duplicate: false, prospect: body.data as CreatedProspectRecord };
 }

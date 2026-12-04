@@ -7,18 +7,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-    title: "New Customer | VOS ERP",
-    description: "Manually enter a new prospect that never existed as a lead.",
+  title: "New Customer | VOS ERP",
+  description: "Create a new prospect and add it directly to the Telemarketing Pipeline as New.",
 };
 
 export default function Page() {
-    return (
-        <TelemarketingPageShell
-            crumb="New Customer"
-            title="New Customer"
-            description="Manually enter a new prospect that never existed as a lead."
-        >
-            <NewCustomerModule />
-        </TelemarketingPageShell>
-    );
+  return (
+    <TelemarketingPageShell crumb="New Customer">
+      <NewCustomerModule />
+    </TelemarketingPageShell>
+  );
 }

@@ -20,6 +20,7 @@ export interface UseBoardOptions {
   perStageLimit?: number;
   search?: string;
   productId?: number;
+  tagId?: number;
   claimScope?: BoardClaimScope;
   includeCold?: boolean;
 }
@@ -34,6 +35,7 @@ export function useBoard(options: UseBoardOptions = {}) {
     perStageLimit = 50,
     search = "",
     productId,
+    tagId,
     claimScope = "all",
     includeCold = false,
   } = options;
@@ -52,6 +54,7 @@ export function useBoard(options: UseBoardOptions = {}) {
           perStageLimit,
           search: search.trim() || undefined,
           productId,
+          tagId,
           claimScope,
           includeCold,
         }),
@@ -74,7 +77,7 @@ export function useBoard(options: UseBoardOptions = {}) {
     } finally {
       setIsLoading(false);
     }
-  }, [perStageLimit, search, productId, claimScope, includeCold]);
+  }, [perStageLimit, search, productId, tagId, claimScope, includeCold]);
 
   useEffect(() => {
     void refresh();

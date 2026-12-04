@@ -8,6 +8,7 @@ import { dFetch } from "../utils/directus";
 import {
   ActivityCreateSchema,
   isTerminalStage,
+  kindSupportsDuration,
   type Activity,
   type ActivityCreate,
   type Stage,
@@ -87,7 +88,7 @@ export async function createActivity(input: ActivityCreate, agentId: number): Pr
       kind: data.kind,
       outcome: data.kind === "note" ? null : (data.outcome ?? null),
       notes: data.notes?.trim() || null,
-      duration_minutes: data.duration_minutes ?? null,
+      duration_minutes: kindSupportsDuration(data.kind) ? (data.duration_minutes ?? null) : null,
       occurred_at: occurredAt,
       created_at: now,
       updated_at: now,
@@ -98,9 +99,16 @@ export async function createActivity(input: ActivityCreate, agentId: number): Pr
 
   // ponytail: a failed lead stamp is logged, never thrown — the activity is
   // already stored and `last_activity_at` self-heals on the next insert.
+  const leadPatch: Record<string, unknown> = {
+    last_activity_at: occurredAt,
+    updated_at: now,
+  };
+  if (data.next_follow_up_at !== undefined) {
+    leadPatch.next_follow_up_at = data.next_follow_up_at;
+  }
   const stamped = await dFetch(`/items/${LEADS}/${data.lead_id}`, {
     method: "PATCH",
-    body: JSON.stringify({ last_activity_at: occurredAt, updated_at: now }),
+    body: JSON.stringify(leadPatch),
   });
   if (stamped !== null && typeof stamped === "object" && "errors" in stamped) {
     console.error("[pipeline/activity] lead last_activity_at sync failed:", stamped);

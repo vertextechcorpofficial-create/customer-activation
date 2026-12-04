@@ -1,8 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Check, ChevronsUpDown, Lock, RefreshCw, ShieldAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  CalendarClock,
+  Check,
+  ChevronsUpDown,
+  Lock,
+  Mail,
+  Package,
+  Phone,
+  RefreshCw,
+  ShieldAlert,
+  User,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import {
@@ -31,7 +43,6 @@ import { ActivityTimeline } from "./activity-timeline";
 import { ClaimPanel } from "./claim-panel";
 import { MoveLeadDialog } from "./move-lead-dialog";
 import { useActivities } from "../hooks/use-activities";
-import { useClaims } from "../hooks/use-claims";
 import { useLeadRecord } from "../hooks/use-lead-record";
 import { useStages } from "../hooks/use-stages";
 import { isTerminalStage, type Stage } from "../types/pipeline.schema";
@@ -197,6 +208,7 @@ function StageCombobox({
 
 /** One lead: hero, metric band, activity, claim, stage and contact. */
 export function LeadDetailView({ leadId }: { leadId: number }) {
+  const router = useRouter();
   const { lead, tags, isLoading, error, refresh } = useLeadRecord(leadId);
   const { stages, isLoading: stagesLoading } = useStages();
   const { products } = useProducts();
@@ -208,7 +220,6 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
     refresh: refreshActivities,
     log,
   } = useActivities(leadId);
-  const { agentId, claimants } = useClaims(leadId);
   const [targetStage, setTargetStage] = useState<Stage | null>(null);
 
   const currentStage = useMemo(
@@ -221,18 +232,19 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
     if (lead) document.title = `${lead.company_name} (${lead.lead_code})`;
   }, [lead]);
 
+  const formatSource = (raw: string) =>
+    raw
+      .replace(/[_-]+/g, " ")
+      .replace(/\bdb\b/gi, "DB")
+      .replace(/^\w/, (c) => c.toUpperCase());
+
   if (isLoading) {
     return (
-      <div className="mx-auto w-full max-w-[1600px] space-y-4" aria-label="Loading lead">
-        <Skeleton className="h-32 w-full rounded-2xl" />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Skeleton className="h-28 w-full" />
-          <Skeleton className="h-28 w-full" />
-          <Skeleton className="h-28 w-full" />
-        </div>
-        <div className="grid gap-3 lg:grid-cols-3">
-          <Skeleton className="h-72 w-full lg:col-span-2" />
-          <Skeleton className="h-72 w-full" />
+      <div className="mx-auto w-full max-w-7xl space-y-4" aria-label="Loading lead">
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <div className="grid gap-4 lg:grid-cols-12">
+          <Skeleton className="h-96 w-full rounded-xl lg:col-span-8" />
+          <Skeleton className="h-96 w-full rounded-xl lg:col-span-4" />
         </div>
       </div>
     );
@@ -240,7 +252,7 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
 
   if (error) {
     return (
-      <div className="mx-auto w-full max-w-[1600px]">
+      <div className="mx-auto w-full max-w-7xl">
         <div className="grid gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-4">
           <p className="text-sm font-medium">Could not load the lead.</p>
           <p className="text-sm text-muted-foreground" role="alert">
@@ -289,33 +301,44 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
     setTargetStage(target);
   };
 
-  const activeClaimants = claimants.length;
-  const claimedByMe =
-    agentId !== null && claimants.some((claimant) => claimant.agent_id === agentId);
-  // Read-only identity fact: an unknown or null product_id renders nothing,
-  // never a placeholder — same for an empty catalog.
   const productName =
     lead.product_id == null
       ? null
       : (products.find((p) => p.product_id === lead.product_id)?.name ?? null);
 
+  const handleBack = () => {
+    const sameOriginReferrer =
+      typeof document !== "undefined" &&
+      document.referrer.length > 0 &&
+      document.referrer.startsWith(window.location.origin);
+    if (typeof window !== "undefined" && (window.history.length > 1 || sameOriginReferrer)) {
+      router.back();
+      return;
+    }
+    router.push("/customer-activation/telemarketing/telemarketing-pipeline");
+  };
+
   return (
-    <div className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-col gap-3">
-      {/* Slim flat action strip */}
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-4">
+      {/* Slim navigation & utility strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-        <Button asChild variant="ghost" size="sm" className="-ml-2 h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground">
-          <Link href="/customer-activation/telemarketing/telemarketing-pipeline/pool">
-            <ArrowLeft className="size-3.5" aria-hidden />
-            Back to pool
-          </Link>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={handleBack}
+          className="-ml-2 h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden />
+          Back
         </Button>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
             {lead.lead_code}
           </span>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon"
             className="size-8 shrink-0"
             aria-label="Refresh lead"
@@ -330,96 +353,148 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
         </div>
       </div>
 
-      {/* Compact identity header card */}
-      <div className="rounded-xl border border-border/60 bg-card p-4 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Lead record · {lead.source.replace(/_/g, " ")}
-            </p>
+      {/* Focused identity hero — no redundant KPI strip */}
+      <div className="rounded-xl border border-border/60 bg-card p-5 shadow-xs">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                {formatSource(lead.source)}
+              </span>
+              {productName ? (
+                <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground/85">
+                  <Package className="size-3 text-muted-foreground" aria-hidden />
+                  {productName}
+                </span>
+              ) : null}
+            </div>
+
             <h1
-              className="mt-0.5 line-clamp-2 text-lg font-semibold tracking-tight break-words sm:text-xl"
+              className="line-clamp-2 text-xl font-semibold tracking-tight break-words sm:text-2xl"
               title={lead.company_name}
             >
               {lead.company_name}
             </h1>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {claimedByMe ? (
-              <StatusPill tone="info">Claimed by you</StatusPill>
-            ) : activeClaimants > 0 ? (
-              <StatusPill tone="neutral">
-                {activeClaimants} active claimant{activeClaimants === 1 ? "" : "s"}
-              </StatusPill>
-            ) : (
-              <StatusPill tone="neutral">Unclaimed</StatusPill>
-            )}
-            {isUnderVerification ? (
-              <StatusPill tone="warning">Under verification</StatusPill>
-            ) : isTerminal ? (
-              <StatusPill tone="neutral">Locked</StatusPill>
-            ) : null}
-            {tags.slice(0, 3).map((tag) => (
-              <span
-                key={tag.tag_id}
-                role="img"
-                aria-label={tag.tag_name}
-                title={tag.tag_name}
-                className="size-2.5 rounded-full border border-border"
-                style={{ backgroundColor: tag.color ?? "transparent" }}
-              />
-            ))}
-            {tags.length > 3 ? (
-              <span className="text-[11px] tabular-nums text-muted-foreground">
-                +{tags.length - 3}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </div>
 
-      {/* Compact KPI strip */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Activities logged
-          </p>
-          <p className="mt-1 text-xl font-semibold tabular-nums">{activities.length}</p>
-        </div>
-        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Active claimants
-          </p>
-          <p className="mt-1 text-xl font-semibold tabular-nums">{activeClaimants}</p>
-        </div>
-        <div className="col-span-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs sm:col-span-1">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Current stage
-          </p>
-          <p className="mt-1.5">
+            {/* Quick reachability & tags strip */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+              {lead.contact_name ? (
+                <span className="inline-flex items-center gap-1.5 text-foreground/85">
+                  <User className="size-3.5 text-muted-foreground" aria-hidden />
+                  {lead.contact_name}
+                  {lead.contact_position ? (
+                    <span className="text-muted-foreground">· {lead.contact_position}</span>
+                  ) : null}
+                </span>
+              ) : null}
+              {lead.mobile ? (
+                <a
+                  href={`tel:${lead.mobile}`}
+                  className="inline-flex items-center gap-1.5 tabular-nums hover:text-foreground"
+                >
+                  <Phone className="size-3.5 text-muted-foreground" aria-hidden />
+                  {lead.mobile}
+                </a>
+              ) : null}
+              {lead.email ? (
+                <a
+                  href={`mailto:${lead.email}`}
+                  className="inline-flex items-center gap-1.5 hover:text-foreground"
+                >
+                  <Mail className="size-3.5 text-muted-foreground" aria-hidden />
+                  {lead.email}
+                </a>
+              ) : null}
+              {lead.next_follow_up_at ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-primary tabular-nums">
+                  <CalendarClock className="size-3.5" aria-hidden />
+                  Follow-up{" "}
+                  {new Date(
+                    `${lead.next_follow_up_at.replace(" ", "T")}+08:00`,
+                  ).toLocaleString("en-PH", {
+                    timeZone: "Asia/Manila",
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </span>
+              ) : null}
+            </div>
+
+            {tags.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {tags.map((tag) => (
+                  <span
+                    key={tag.tag_id}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-foreground/85"
+                    style={
+                      tag.color
+                        ? {
+                            backgroundColor: `${tag.color}18`,
+                            borderColor: `${tag.color}38`,
+                          }
+                        : undefined
+                    }
+                  >
+                    {tag.color ? (
+                      <span
+                        className="size-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: tag.color }}
+                        aria-hidden
+                      />
+                    ) : null}
+                    {tag.tag_name}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {currentStage ? (
-              <StatusPill tone={stageTone(currentStage)}>
+              <StatusPill tone={stageTone(currentStage)} className="px-2.5 py-1 text-xs">
                 {currentStage.stage_name}
               </StatusPill>
-            ) : (
-              <StatusPill tone="neutral">Unknown stage</StatusPill>
-            )}
-          </p>
+            ) : null}
+            {isUnderVerification ? (
+              <StatusPill tone="warning" className="px-2.5 py-1 text-xs">
+                <ShieldAlert className="size-3.5" aria-hidden />
+                Under verification
+              </StatusPill>
+            ) : isTerminal ? (
+              <StatusPill tone="neutral" className="px-2.5 py-1 text-xs">
+                <Lock className="size-3.5" aria-hidden />
+                Locked
+              </StatusPill>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      <div className="grid items-start gap-3 lg:grid-cols-3">
-        <Card className="rounded-xl border border-border/60 bg-card shadow-xs lg:col-span-2">
-          <CardHeader className="pb-3">
-            <h2 className="text-sm font-semibold leading-none">Current activity</h2>
+      {/* Main 8/4 workspace */}
+      <div className="grid items-start gap-4 lg:grid-cols-12">
+        <Card className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs lg:col-span-8">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-5 py-3">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold leading-none">Activity</h2>
+              <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                {activities.length}
+              </span>
+            </div>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-5 p-5">
             {activitiesError ? (
               <div className="space-y-2">
                 <p className="text-sm text-destructive" role="alert">
                   {activitiesError}
                 </p>
-                <Button size="sm" variant="outline" className="h-8 gap-1.5 px-3 text-xs" onClick={() => void refreshActivities()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 px-3 text-xs"
+                  onClick={() => void refreshActivities()}
+                >
                   <RefreshCw className="size-3.5" aria-hidden />
                   Retry
                 </Button>
@@ -436,24 +511,28 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
               </div>
             ) : (
               <div className="border-t border-border/60 pt-4">
-                <ActivityForm onSubmit={log} isPending={isCreating} />
+                <ActivityForm
+                  onSubmit={async (draft) => {
+                    const ok = await log(draft);
+                    if (ok) void refresh();
+                    return ok;
+                  }}
+                  isPending={isCreating}
+                />
               </div>
             )}
           </CardContent>
         </Card>
 
-        <div className="min-w-0 space-y-3">
-          <ClaimPanel leadId={lead.lead_id} lockedReason={lockedReason} />
-
-          <Card className="rounded-xl border border-border/60 bg-card shadow-xs">
-            <CardHeader className="pb-3">
+        <div className="min-w-0 space-y-4 lg:col-span-4">
+          <Card className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
+            <CardHeader className="border-b border-border/60 bg-muted/20 px-4 py-3">
               <h2 className="text-sm font-semibold leading-none">Stage</h2>
               <CardDescription className="text-xs">
-                Every stage move requires a comment. Moving to a terminal stage requires proof and
-                verifier approval.
+                Moves require a comment; terminal stages require proof and approval.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 p-4">
               {isUnderVerification ? (
                 <div
                   role="note"
@@ -461,8 +540,7 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
                 >
                   <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
                   <p>
-                    Under verification — stage changes are locked until a verifier approves or
-                    rejects the terminal stage request.
+                    Under verification — stage changes are locked until reviewed.
                   </p>
                 </div>
               ) : isTerminal ? (
@@ -471,37 +549,31 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
                   className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
                 >
                   <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  <p>Verified terminal stage — this lead is permanently locked and immutable.</p>
+                  <p>Verified terminal stage — permanently locked.</p>
                 </div>
               ) : null}
 
               <div className="space-y-1.5">
-                <Label htmlFor="lead-stage" className="text-xs">Current stage</Label>
+                <Label htmlFor="lead-stage" className="text-xs">
+                  Move to stage
+                </Label>
                 <StageCombobox
                   value={String(lead.stage_id)}
                   stages={stages}
                   disabled={stagesLoading || isLocked}
                   onValueChange={handleStageChange}
                 />
-                <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>Now in </span>
-                  {currentStage ? (
-                    <StatusPill tone={stageTone(currentStage)}>
-                      {currentStage.stage_name}
-                    </StatusPill>
-                  ) : (
-                    "an unknown stage"
-                  )}
-                </p>
               </div>
 
               {lead.lost_reason ? (
                 <p className="text-xs text-muted-foreground">
-                  Lost reason: {lead.lost_reason}
+                  Lost reason: <span className="text-foreground">{lead.lost_reason}</span>
                 </p>
               ) : null}
             </CardContent>
           </Card>
+
+          <ClaimPanel leadId={lead.lead_id} lockedReason={lockedReason} />
 
           <MoveLeadDialog
             open={targetStage !== null}
@@ -519,24 +591,28 @@ export function LeadDetailView({ leadId }: { leadId: number }) {
             }}
           />
 
-          <Card className="rounded-xl border border-border/60 bg-card shadow-xs">
-            <CardHeader className="pb-3">
-              <h2 className="text-sm font-semibold leading-none">Contact</h2>
-              <CardDescription className="text-xs">The details captured when the lead was created.</CardDescription>
+          <Card className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
+            <CardHeader className="border-b border-border/60 bg-muted/20 px-4 py-3">
+              <h2 className="text-sm font-semibold leading-none">Details</h2>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-4">
               <dl className="grid gap-3 sm:grid-cols-2">
-                <Field label="Company" value={lead.company_name} />
-                <Field label="Contact" value={lead.contact_name} />
-                <Field label="Position" value={lead.contact_position} />
-                <Field label="Mobile" value={lead.mobile} />
-                <Field label="Email" value={lead.email} />
                 <Field label="Address" value={lead.address} />
                 <Field label="Industry" value={lead.industry} />
-                {productName ? <Field label="Product" value={productName} /> : null}
-                <Field label="Need" value={lead.need} />
-                <Field label="Referral code" value={lead.referral_code} />
-                <Field label="Campaign code" value={lead.campaign_code} />
+                {lead.need ? (
+                  <div className="space-y-0.5 sm:col-span-2">
+                    <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Need
+                    </dt>
+                    <dd className="text-xs leading-relaxed text-foreground">{lead.need}</dd>
+                  </div>
+                ) : null}
+                {lead.referral_code ? (
+                  <Field label="Referral code" value={lead.referral_code} />
+                ) : null}
+                {lead.campaign_code ? (
+                  <Field label="Campaign code" value={lead.campaign_code} />
+                ) : null}
               </dl>
             </CardContent>
           </Card>

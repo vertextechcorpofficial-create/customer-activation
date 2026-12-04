@@ -58,20 +58,18 @@ export function ClaimPanel({
   };
 
   return (
-    <Card className="rounded-xl border border-border/60 bg-card shadow-xs">
-      <CardHeader className="flex flex-row items-start justify-between gap-3 pb-3">
-        <div className="space-y-1">
+    <Card className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
+      <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3">
+        <div className="min-w-0 space-y-0.5">
           <h2 className="flex items-center gap-2 text-sm font-semibold leading-none">
-            Claim
-            <StatusPill tone="neutral" className="rounded-full tabular-nums">
+            Claimed by
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
               {claimants.length}
-            </StatusPill>
+            </span>
           </h2>
-          <CardDescription className="text-xs">
-            {lockedReason
-              ? lockedReason
-              : "Several agents can work the same lead. Claiming never takes it out of the pool — only a terminal stage does."}
-          </CardDescription>
+          {lockedReason ? (
+            <CardDescription className="text-xs">{lockedReason}</CardDescription>
+          ) : null}
         </div>
         {!locked ? (
           <Button
@@ -93,7 +91,7 @@ export function ClaimPanel({
           </Button>
         ) : null}
       </CardHeader>
-      <CardContent>
+      <CardContent className="p-4">
         {isLoading ? (
           <div className="space-y-2.5" aria-live="polite">
             {[0, 1].map((i) => (

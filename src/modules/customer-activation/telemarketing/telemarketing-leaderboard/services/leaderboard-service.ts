@@ -46,6 +46,7 @@ import {
 
 interface AgentRow {
   agent_id: number;
+  user_id?: number | null;
   display_name: string;
   agent_code: string;
   is_active?: boolean | 0 | 1;
@@ -172,7 +173,10 @@ function momentumFor(score: number, previousScore: number): LeaderboardMomentum 
  * @param period - 7 | 30 | 90 days (default 30). Anything else throws.
  * @returns The period, its Manila range, and ranked rows (rank 1..N).
  */
-export async function getLeaderboard(periodInput?: unknown): Promise<LeaderboardData> {
+export async function getLeaderboard(
+  periodInput?: unknown,
+  userId?: number | null,
+): Promise<LeaderboardData> {
   const period: LeaderboardPeriod = periodInput === undefined ? 30 : parseLeaderboardPeriod(periodInput);
   const { start, end, prevStart, prevEnd } = resolveWindows(period);
 
@@ -182,7 +186,7 @@ export async function getLeaderboard(periodInput?: unknown): Promise<Leaderboard
   const claimFields = "lead_id,agent_id,is_primary,claimed_at";
   const [agentBody, stageBody, claimsCurBody, convCurBody, actCurBody, claimsPrevBody, convPrevBody, actPrevBody] =
     await Promise.all([
-      dFetch(`/items/telemarketing_agent?limit=${AGENT_CAP}&fields=agent_id,display_name,agent_code,is_active`),
+      dFetch(`/items/telemarketing_agent?limit=${AGENT_CAP}&fields=agent_id,user_id,display_name,agent_code,is_active`),
       dFetch(`/items/telemarketing_stage?limit=${STAGE_CAP}&fields=stage_id,stage_code,stage_name,stage_order,is_lost`),
       dFetch(`/items/telemarketing_lead_agent?filter=${rangeFilter("claimed_at", start, end)}&sort=claimed_at&limit=${CLAIM_CAP}&fields=${claimFields}`),
       dFetch(`/items/telemarketing_lead?filter=${rangeFilter("converted_at", start, end)}&sort=converted_at&limit=${CONVERTED_CAP}&fields=lead_id,converted_at`),
@@ -424,5 +428,10 @@ export async function getLeaderboard(periodInput?: unknown): Promise<Leaderboard
     };
   });
 
-  return { period, range: { start, end }, rows: rowsOut };
+  const meAgentId =
+    typeof userId === "number" && Number.isInteger(userId)
+      ? (agents.find((a) => Number(a.user_id) === userId)?.agent_id ?? null)
+      : null;
+
+  return { period, range: { start, end }, me_agent_id: meAgentId, rows: rowsOut };
 }

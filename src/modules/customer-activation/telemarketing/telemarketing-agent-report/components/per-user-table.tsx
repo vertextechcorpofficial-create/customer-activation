@@ -1,17 +1,17 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  ChevronDown,
+  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
-  ChevronsUpDown,
   CircleAlert,
+  Download,
   Mail,
   MapPin,
   Phone,
@@ -19,11 +19,14 @@ import {
   RotateCcw,
   Search,
   SearchX,
+  User,
   Users,
   UsersRound,
   X,
 } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
+import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import {
   Empty,
   EmptyDescription,
@@ -49,8 +52,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn, formatDateTime as formatSharedDateTime } from "@/lib/utils";
-import { PeriodSelect } from "./period-select";
-import { StatusPill } from "./status-pill";
 import {
   PERIOD_OPTIONS,
   type AgentReportRow,
@@ -59,6 +60,7 @@ import {
 
 interface PerUserTableProps {
   rows: AgentReportRow[];
+  meAgentId?: number | null;
   isLoading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -67,77 +69,76 @@ interface PerUserTableProps {
   defaultPeriod?: ReportPeriod;
 }
 
+type SortKey = "activities" | "claimed" | "conversions" | "convRate";
+type SortDir = "asc" | "desc";
+type ActivityFilter = "all" | "active" | "quiet";
+
 const ROWS_STORAGE_KEY = "tm.agent-report.rows";
 const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
-/** Canonical channel colours — the agent page donut/legend uses this same mapping. */
+const PERIOD_SHORT_LABEL: Record<ReportPeriod, string> = {
+  mtd: "MTD",
+  last_30: "30d",
+  last_90: "90d",
+};
+
 const KIND_META = [
-  { key: "call", label: "Calls", short: "C", Icon: Phone, bar: "bg-primary" },
-  { key: "email", label: "Emails", short: "E", Icon: Mail, bar: "bg-info" },
-  { key: "visit", label: "Visits", short: "V", Icon: MapPin, bar: "bg-success" },
-  { key: "meeting", label: "Meetings", short: "M", Icon: Users, bar: "bg-warning" },
+  { key: "call", label: "Calls", short: "C", Icon: Phone, bar: "bg-primary", color: "var(--color-primary)" },
+  { key: "email", label: "Emails", short: "E", Icon: Mail, bar: "bg-info", color: "var(--color-info)" },
+  { key: "visit", label: "Visits", short: "V", Icon: MapPin, bar: "bg-success", color: "var(--color-success)" },
+  { key: "meeting", label: "Meetings", short: "M", Icon: Users, bar: "bg-warning", color: "var(--color-warning)" },
 ] as const;
 
-type SortKey = "activities" | "claimed" | "won" | "rate";
-type SortDir = "asc" | "desc";
-
-const SORT_COLUMNS: Array<{ key: SortKey; label: string }> = [
-  { key: "activities", label: "Activities" },
+const SORT_COLUMNS: ReadonlyArray<{ key: SortKey; label: string }> = [
+  { key: "activities", label: "Outreach" },
   { key: "claimed", label: "Claimed" },
-  { key: "won", label: "Won" },
-  { key: "rate", label: "Conv. rate" },
+  { key: "conversions", label: "Won" },
+  { key: "convRate", label: "Conv. rate" },
 ];
 
+const OUTREACH_CHART_CONFIG = {
+  call: { label: "Calls", color: "var(--color-primary)" },
+  email: { label: "Emails", color: "var(--color-info)" },
+  visit: { label: "Visits", color: "var(--color-success)" },
+  meeting: { label: "Meetings", color: "var(--color-warning)" },
+} satisfies ChartConfig;
+
 function readStoredPageSize(): number {
-  if (typeof window === "undefined") return 20;
+  if (typeof window === "undefined") return 10;
   try {
     const raw = Number(window.localStorage.getItem(ROWS_STORAGE_KEY));
     if ((PAGE_SIZE_OPTIONS as readonly number[]).includes(raw)) return raw;
   } catch {
     // Ignore storage errors.
   }
-  return 20;
+  return 10;
 }
 
-function compactSummary(row: AgentReportRow): string {
-  return KIND_META.map(({ key, short }) => `${short} ${row.breakdown[key]}`).join(" · ");
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-/** Conversions ÷ leads claimed — both counted inside the selected period; null when there is no base. */
+function shortAgentLabel(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    const label = `${parts[0]} ${parts[parts.length - 1][0]}.`;
+    return label.length > 15 ? `${label.slice(0, 14)}…` : label;
+  }
+  return name.length > 15 ? `${name.slice(0, 14)}…` : name;
+}
+
+function breakdownTooltip(row: AgentReportRow): string {
+  return KIND_META.map(({ key, label }) => `${label}: ${row.breakdown[key]}`).join(" · ");
+}
+
 function convRate(row: AgentReportRow): number | null {
   if (row.leads_claimed <= 0) return null;
   return row.conversions / row.leads_claimed;
 }
 
-function DistributionBar({ row }: { row: AgentReportRow }) {
-  if (row.activities_total <= 0) return null;
-  return (
-    <span
-      className="mt-1 flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted"
-      role="img"
-      aria-label={`Activity mix: ${compactSummary(row)}`}
-      title={compactSummary(row)}
-    >
-      {KIND_META.map(({ key, bar, label }) =>
-        row.breakdown[key] > 0 ? (
-          <span
-            key={key}
-            className={bar}
-            title={`${label}: ${row.breakdown[key]}`}
-            style={{
-              width: `${(row.breakdown[key] / row.activities_total) * 100}%`,
-            }}
-          />
-        ) : null,
-      )}
-    </span>
-  );
-}
-
-/**
- * The stored value is Philippine wall-clock ("YYYY-MM-DD HH:mm:ss"), so it is
- * read as +08:00 before formatting via the shared formatter.
- */
 function formatDbDateTime(value: string | null | undefined): string {
   if (!value) return "—";
   const iso = value.includes("T") ? value : value.replace(" ", "T");
@@ -146,20 +147,25 @@ function formatDbDateTime(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? "—" : formatSharedDateTime(date);
 }
 
-function BreakdownDetail({ row }: { row: AgentReportRow }) {
+function MicroMixBar({ row }: { row: AgentReportRow }) {
+  if (row.activities_total <= 0) return null;
   return (
-    <div className="flex flex-wrap gap-2 py-1">
-      {KIND_META.map(({ key, label, Icon }) => (
-        <span
-          key={key}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background px-2 py-1 text-xs text-muted-foreground"
-        >
-          <Icon className="size-3.5" aria-hidden />
-          {label}
-          <span className="font-semibold text-foreground tabular-nums">{row.breakdown[key]}</span>
-        </span>
-      ))}
-    </div>
+    <span
+      className="mt-1 flex h-1.5 w-24 gap-px overflow-hidden rounded-full bg-muted ml-auto"
+      role="img"
+      aria-label={breakdownTooltip(row)}
+      title={breakdownTooltip(row)}
+    >
+      {KIND_META.map(({ key, bar }) =>
+        row.breakdown[key] > 0 ? (
+          <span
+            key={key}
+            className={bar}
+            style={{ width: `${(row.breakdown[key] / row.activities_total) * 100}%` }}
+          />
+        ) : null,
+      )}
+    </span>
   );
 }
 
@@ -208,8 +214,14 @@ function defaultCompare(a: AgentReportRow, b: AgentReportRow): number {
   );
 }
 
+function csvCell(value: string | number): string {
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
 export function PerUserTable({
   rows,
+  meAgentId = null,
   isLoading,
   error,
   onRetry,
@@ -217,9 +229,9 @@ export function PerUserTable({
   onPeriodChange,
   defaultPeriod = "last_30",
 }: PerUserTableProps) {
-  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [pageSize, setPageSize] = useState<number>(readStoredPageSize);
@@ -232,66 +244,90 @@ export function PerUserTable({
     return () => clearTimeout(timer);
   }, [query]);
 
+  const trimmedQuery = debouncedQuery.trim();
+  const activeAgentCount = useMemo(
+    () => rows.filter((r) => r.activities_total > 0).length,
+    [rows],
+  );
+  const quietAgentCount = rows.length - activeAgentCount;
+
   const visibleRows = useMemo(() => {
-    const q = debouncedQuery.trim().toLowerCase();
+    const needle = trimmedQuery.toLowerCase();
     const filtered = rows.filter((row) => {
-      if (q && !`${row.display_name} ${row.agent_code}`.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
+      if (activityFilter === "active" && row.activities_total <= 0) return false;
+      if (activityFilter === "quiet" && row.activities_total > 0) return false;
+      if (!needle) return true;
+      return (
+        row.display_name.toLowerCase().includes(needle) ||
+        row.agent_code.toLowerCase().includes(needle)
+      );
     });
-    if (sortKey === null) return filtered;
-    const valueOf = (row: AgentReportRow): number | null => {
-      switch (sortKey) {
-        case "activities":
-          return row.activities_total;
-        case "claimed":
-          return row.leads_claimed;
-        case "won":
-          return row.conversions;
-        case "rate":
-          return convRate(row);
+    const list = [...filtered];
+    if (!sortKey) {
+      list.sort(defaultCompare);
+      return list;
+    }
+    const dir = sortDir === "desc" ? -1 : 1;
+    list.sort((a, b) => {
+      if (sortKey === "convRate") {
+        const ra = convRate(a);
+        const rb = convRate(b);
+        if (ra === null && rb === null) return defaultCompare(a, b);
+        if (ra === null) return 1;
+        if (rb === null) return -1;
+        return dir * (ra - rb) || defaultCompare(a, b);
       }
-    };
-    return [...filtered].sort((a, b) => {
-      const av = valueOf(a);
-      const bv = valueOf(b);
-      if (av === null && bv === null) return defaultCompare(a, b);
-      if (av === null) return 1;
-      if (bv === null) return -1;
-      if (av !== bv) return sortDir === "desc" ? bv - av : av - bv;
-      return defaultCompare(a, b);
+      const va =
+        sortKey === "activities"
+          ? a.activities_total
+          : sortKey === "claimed"
+            ? a.leads_claimed
+            : a.conversions;
+      const vb =
+        sortKey === "activities"
+          ? b.activities_total
+          : sortKey === "claimed"
+            ? b.leads_claimed
+            : b.conversions;
+      return dir * (va - vb) || defaultCompare(a, b);
     });
-  }, [rows, debouncedQuery, sortKey, sortDir]);
+    return list;
+  }, [rows, trimmedQuery, activityFilter, sortKey, sortDir]);
 
   const summary = useMemo(() => {
     let activities = 0;
     let claimed = 0;
     let won = 0;
-    let activeAgents = 0;
-    let calls = 0;
-    let emails = 0;
-    let visits = 0;
-    let meetings = 0;
+    const totals = { call: 0, email: 0, visit: 0, meeting: 0 };
     for (const row of rows) {
       activities += row.activities_total;
       claimed += row.leads_claimed;
       won += row.conversions;
-      if (row.activities_total > 0) activeAgents += 1;
-      calls += row.breakdown.call;
-      emails += row.breakdown.email;
-      visits += row.breakdown.visit;
-      meetings += row.breakdown.meeting;
+      totals.call += row.breakdown.call;
+      totals.email += row.breakdown.email;
+      totals.visit += row.breakdown.visit;
+      totals.meeting += row.breakdown.meeting;
     }
     const pooledRate = claimed > 0 ? `${((won / claimed) * 100).toFixed(1)}%` : "—";
-    return {
-      activities,
-      claimed,
-      won,
-      activeAgents,
-      pooledRate,
-      mixText: `C ${calls} · E ${emails} · V ${visits} · M ${meetings}`,
-    };
+    return { activities, claimed, won, totals, pooledRate };
+  }, [rows]);
+
+  const topOutreachChart = useMemo(() => {
+    return [...rows]
+      .filter((r) => r.activities_total > 0)
+      .sort((a, b) => b.activities_total - a.activities_total || b.conversions - a.conversions)
+      .slice(0, 7)
+      .map((r) => ({
+        agentId: r.agent_id,
+        fullName: r.display_name,
+        name: shortAgentLabel(r.display_name),
+        call: r.breakdown.call,
+        email: r.breakdown.email,
+        visit: r.breakdown.visit,
+        meeting: r.breakdown.meeting,
+        total: r.activities_total,
+        won: r.conversions,
+      }));
   }, [rows]);
 
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / pageSize));
@@ -300,7 +336,7 @@ export function PerUserTable({
   useEffect(() => {
     setPage(1);
     setPageInput("1");
-  }, [debouncedQuery, sortKey, sortDir, period]);
+  }, [trimmedQuery, activityFilter, sortKey, sortDir, period]);
 
   useEffect(() => {
     setPageInput(String(safePage));
@@ -314,25 +350,17 @@ export function PerUserTable({
   const rangeStart = visibleRows.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const rangeEnd = Math.min(safePage * pageSize, visibleRows.length);
 
-  const trimmedQuery = debouncedQuery.trim();
-  const periodChanged = period !== undefined && period !== defaultPeriod;
-  const isActive =
-    query.trim() !== "" || sortKey !== null || expandedIds.size > 0 || periodChanged;
-
-  const countLabel =
-    error || (isLoading && rows.length === 0)
-      ? "—"
-      : trimmedQuery !== ""
-        ? `${visibleRows.length} of ${rows.length} ${rows.length === 1 ? "agent" : "agents"}`
-        : `${rows.length} ${rows.length === 1 ? "agent" : "agents"}`;
+  const isFiltered = query.trim() !== "" || activityFilter !== "all" || sortKey !== null;
 
   function resetControls() {
     setQuery("");
     setDebouncedQuery("");
+    setActivityFilter("all");
     setSortKey(null);
     setSortDir("desc");
-    setExpandedIds(new Set());
-    if (periodChanged && onPeriodChange) {
+    setPage(1);
+    setPageInput("1");
+    if (period !== undefined && period !== defaultPeriod && onPeriodChange) {
       onPeriodChange(defaultPeriod);
     }
   }
@@ -349,23 +377,6 @@ export function PerUserTable({
     }
     setSortKey(null);
     setSortDir("desc");
-  }
-
-  function toggleExpand(agentId: number) {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(agentId)) next.delete(agentId);
-      else next.add(agentId);
-      return next;
-    });
-  }
-
-  const allExpanded =
-    pagedRows.length > 0 && pagedRows.every((row) => expandedIds.has(row.agent_id));
-
-  function toggleAll() {
-    if (allExpanded) setExpandedIds(new Set());
-    else setExpandedIds(new Set(pagedRows.map((row) => row.agent_id)));
   }
 
   function handlePageSizeChange(nextValue: string) {
@@ -392,32 +403,105 @@ export function PerUserTable({
     setPageInput(String(clamped));
   }
 
+  function exportCsv() {
+    const header = [
+      "Agent",
+      "Code",
+      "Calls",
+      "Emails",
+      "Visits",
+      "Meetings",
+      "Total outreach",
+      "Leads claimed",
+      "Deals won",
+      "Conversion rate",
+      "Last activity",
+    ];
+    const lines = [
+      header.map(csvCell).join(","),
+      ...visibleRows.map((row) => {
+        const rate = convRate(row);
+        return [
+          row.display_name,
+          row.agent_code,
+          row.breakdown.call,
+          row.breakdown.email,
+          row.breakdown.visit,
+          row.breakdown.meeting,
+          row.activities_total,
+          row.leads_claimed,
+          row.conversions,
+          rate === null ? "" : `${(rate * 100).toFixed(1)}%`,
+          row.last_activity_at ?? "",
+        ]
+          .map(csvCell)
+          .join(",");
+      }),
+    ];
+    const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const stamp = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" });
+    link.href = url;
+    link.download = `agent-report-${period ?? "period"}-${stamp}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] min-w-0 flex-col gap-5 p-2 sm:p-4">
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
+      {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">Agent Report</h1>
-            {!isLoading || rows.length > 0 ? (
-              <span
-                className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground"
-                aria-live="polite"
-              >
-                {countLabel}
-              </span>
-            ) : null}
-          </div>
+          <h1 className="text-xl font-semibold tracking-tight">Agent Report</h1>
           <p className="text-sm text-muted-foreground">
-            Track individual agent outreach, claimed leads, and conversion performance.
+            Compare outreach volume, channel mix, claims, and conversions across the team.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {meAgentId != null ? (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 px-2.5 text-xs"
+            >
+              <Link href={`/customer-activation/telemarketing/telemarketing-agent-report/${meAgentId}`}>
+                <User className="size-3.5" aria-hidden />
+                My report
+              </Link>
+            </Button>
+          ) : null}
           {period !== undefined && onPeriodChange ? (
-            <PeriodSelect
-              value={period}
-              options={PERIOD_OPTIONS}
-              onChange={(value) => onPeriodChange(value as ReportPeriod)}
-            />
+            <div
+              role="group"
+              aria-label="Report period"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+            >
+              {PERIOD_OPTIONS.map((opt) => {
+                const active = period === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={isLoading}
+                    title={opt.label}
+                    onClick={() => onPeriodChange(opt.value)}
+                    className={cn(
+                      "h-7 rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      active
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {PERIOD_SHORT_LABEL[opt.value]}
+                  </button>
+                );
+              })}
+            </div>
           ) : null}
           <Button
             type="button"
@@ -436,11 +520,10 @@ export function PerUserTable({
 
       {isLoading && rows.length === 0 ? (
         <div className="flex flex-col gap-4" aria-label="Loading report">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Skeleton className="h-20 w-full rounded-xl" />
-            <Skeleton className="h-20 w-full rounded-xl" />
-            <Skeleton className="h-20 w-full rounded-xl" />
-            <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <div className="grid gap-4 lg:grid-cols-12">
+            <Skeleton className="h-64 w-full rounded-xl lg:col-span-8" />
+            <Skeleton className="h-64 w-full rounded-xl lg:col-span-4" />
           </div>
           <Skeleton className="h-72 w-full rounded-xl" />
         </div>
@@ -460,17 +543,19 @@ export function PerUserTable({
           </Button>
         </div>
       ) : rows.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <UsersRound className="size-5" />
-            </EmptyMedia>
-            <EmptyTitle>No agent activity</EmptyTitle>
-            <EmptyDescription>
-              No activities, claims, or conversions fall inside this period.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <div className="rounded-xl border border-border/60 bg-card shadow-xs">
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <UsersRound className="size-5" />
+              </EmptyMedia>
+              <EmptyTitle>No agent activity</EmptyTitle>
+              <EmptyDescription>
+                No activities, claims, or conversions fall inside this period.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </div>
       ) : (
         <div
           aria-busy={isLoading}
@@ -489,47 +574,184 @@ export function PerUserTable({
             </div>
           ) : null}
 
-          {/* Flat KPI strip */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Report summary">
-            <div className="min-w-0 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Agents
-              </p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{rows.length}</p>
-              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                {summary.activeAgents} with activity
-              </p>
-            </div>
-            <div className="min-w-0 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Activities
-              </p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{summary.activities}</p>
-              <p
-                className="mt-1 truncate text-xs text-muted-foreground tabular-nums"
-                title={summary.mixText}
-              >
-                {summary.mixText}
+          {/* Unified 4-metric headline strip (one cohesive surface instead of 4 generic cards) */}
+          <div
+            className="grid grid-cols-2 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs sm:grid-cols-4 sm:divide-x sm:divide-y-0"
+            aria-label="Report summary"
+          >
+            <div className="p-4">
+              <p className="text-xs font-medium text-muted-foreground">Active agents</p>
+              <p className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">
+                {activeAgentCount}
+                <span className="ml-1 text-sm font-normal text-muted-foreground">
+                  / {rows.length}
+                </span>
               </p>
             </div>
-            <div className="min-w-0 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Leads claimed
+            <div className="p-4">
+              <p className="text-xs font-medium text-muted-foreground">Total outreach</p>
+              <p className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">
+                {summary.activities.toLocaleString()}
               </p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{summary.claimed}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Selected period</p>
             </div>
-            <div className="min-w-0 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Conversions
+            <div className="p-4">
+              <p className="text-xs font-medium text-muted-foreground">Leads claimed</p>
+              <p className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">
+                {summary.claimed.toLocaleString()}
               </p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{summary.won}</p>
-              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                Pooled conv. rate: {summary.pooledRate}
+            </div>
+            <div className="p-4">
+              <p className="text-xs font-medium text-muted-foreground">Deals won</p>
+              <p className="mt-1.5 flex items-baseline gap-2 text-2xl font-semibold tracking-tight tabular-nums">
+                <span>{summary.won.toLocaleString()}</span>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {summary.pooledRate} rate
+                </span>
               </p>
             </div>
           </div>
 
+          {/* Analytics Row: Top agents outreach chart (8 cols) + Team channel mix (4 cols) */}
+          <div className="grid min-w-0 gap-4 lg:grid-cols-12">
+            <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs lg:col-span-8">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold leading-none">Outreach by agent</h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Top active agents stacked by channel.
+                  </p>
+                </div>
+                <ul className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                  {KIND_META.map(({ key, label, bar }) => (
+                    <li key={key} className="inline-flex items-center gap-1.5">
+                      <span className={cn("size-2 shrink-0 rounded-xs", bar)} aria-hidden />
+                      {label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="flex-1 p-4">
+                {topOutreachChart.length === 0 ? (
+                  <div className="flex h-[210px] items-center justify-center text-xs text-muted-foreground">
+                    No recorded outreach in this period.
+                  </div>
+                ) : (
+                  <ChartContainer
+                    config={OUTREACH_CHART_CONFIG}
+                    className="aspect-auto h-[220px] w-full"
+                  >
+                    <BarChart
+                      data={topOutreachChart}
+                      layout="vertical"
+                      margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                      barCategoryGap="24%"
+                      onClick={(state) => {
+                        const idx = typeof state?.activeTooltipIndex === "number" ? state.activeTooltipIndex : -1;
+                        const hit = idx >= 0 ? topOutreachChart[idx] : undefined;
+                        if (hit) {
+                          router.push(
+                            `/customer-activation/telemarketing/telemarketing-agent-report/${hit.agentId}`,
+                          );
+                        }
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <CartesianGrid horizontal={false} strokeDasharray="3 3" />
+                      <XAxis
+                        type="number"
+                        allowDecimals={false}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11 }}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={108}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11 }}
+                      />
+                      <ChartTooltip
+                        cursor={{ fill: "var(--color-muted)", opacity: 0.4 }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const item = payload[0]?.payload as (typeof topOutreachChart)[number] | undefined;
+                          if (!item) return null;
+                          return (
+                            <div className="rounded-lg border border-border/70 bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
+                              <p className="font-semibold">{item.fullName}</p>
+                              <div className="mt-1.5 space-y-0.5 tabular-nums text-muted-foreground">
+                                {KIND_META.map(({ key, label }) => (
+                                  <p key={key} className="flex items-center justify-between gap-4">
+                                    <span>{label}</span>
+                                    <span className="font-medium text-foreground">{item[key]}</span>
+                                  </p>
+                                ))}
+                                <p className="mt-1 flex items-center justify-between gap-4 border-t border-border/50 pt-1">
+                                  <span>Total outreach</span>
+                                  <span className="font-semibold text-foreground">{item.total}</span>
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar dataKey="call" stackId="a" fill="var(--color-primary)" maxBarSize={22} />
+                      <Bar dataKey="email" stackId="a" fill="var(--color-info)" maxBarSize={22} />
+                      <Bar dataKey="visit" stackId="a" fill="var(--color-success)" maxBarSize={22} />
+                      <Bar
+                        dataKey="meeting"
+                        stackId="a"
+                        fill="var(--color-warning)"
+                        radius={[0, 4, 4, 0]}
+                        maxBarSize={22}
+                      />
+                    </BarChart>
+                  </ChartContainer>
+                )}
+              </div>
+            </section>
+
+            <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs lg:col-span-4">
+              <div className="border-b border-border/60 bg-muted/20 px-4 py-2.5">
+                <h2 className="text-sm font-semibold leading-none">Channel mix</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Share of team touches by type.
+                </p>
+              </div>
+              <div className="flex flex-1 flex-col justify-center gap-3.5 p-4">
+                {KIND_META.map(({ key, label, Icon, bar }) => {
+                  const count = summary.totals[key];
+                  const pct = summary.activities > 0 ? (count / summary.activities) * 100 : 0;
+                  return (
+                    <div key={key} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                          <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+                          {label}
+                        </span>
+                        <span className="tabular-nums">
+                          <span className="font-semibold text-foreground">
+                            {count.toLocaleString()}
+                          </span>
+                          <span className="ml-1.5 text-muted-foreground">{pct.toFixed(0)}%</span>
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-muted/70">
+                        <div
+                          className={cn("h-full rounded-full transition-all", bar)}
+                          style={{ width: `${count > 0 ? Math.max(2, pct) : 0}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+
+          {/* Agent Roster Table */}
           <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
             <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5">
               <div className="relative w-full sm:w-64">
@@ -540,7 +762,7 @@ export function PerUserTable({
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search agents…"
+                  placeholder="Search agent or code…"
                   aria-label="Search agents by name or code"
                   className="h-8 bg-background pr-7 pl-8 text-xs"
                 />
@@ -549,34 +771,50 @@ export function PerUserTable({
                     type="button"
                     onClick={() => setQuery("")}
                     aria-label="Clear search"
-                    className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-3.5" aria-hidden />
                   </button>
                 ) : null}
               </div>
 
-              <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">
-                {pagedRows.length > 0 ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-pressed={allExpanded}
-                    onClick={toggleAll}
-                    className={cn(
-                      "h-8 gap-1.5 bg-background px-2.5 text-xs font-normal",
-                      allExpanded
-                        ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    <ChevronsUpDown className="size-3.5" aria-hidden />
-                    {allExpanded ? "Collapse all" : "Expand all"}
-                  </Button>
-                ) : null}
+              <div
+                role="group"
+                aria-label="Filter agents by activity"
+                className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+              >
+                {(
+                  [
+                    { key: "all", label: "All", count: rows.length },
+                    { key: "active", label: "Active", count: activeAgentCount },
+                    { key: "quiet", label: "No activity", count: quietAgentCount },
+                  ] as const
+                ).map((opt) => {
+                  const active = activityFilter === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setActivityFilter(opt.key)}
+                      className={cn(
+                        "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                        active
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] leading-none font-medium tabular-nums text-muted-foreground">
+                        {opt.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-                {isActive ? (
+              <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+                {isFiltered ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -586,6 +824,18 @@ export function PerUserTable({
                   >
                     <RotateCcw className="size-3" aria-hidden />
                     Reset
+                  </Button>
+                ) : null}
+                {visibleRows.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={exportCsv}
+                    className="h-8 gap-1.5 bg-background px-2.5 text-xs"
+                  >
+                    <Download className="size-3.5" aria-hidden />
+                    Export CSV
                   </Button>
                 ) : null}
               </div>
@@ -598,8 +848,10 @@ export function PerUserTable({
                     <EmptyMedia variant="icon">
                       <SearchX className="size-5" />
                     </EmptyMedia>
-                    <EmptyTitle>{`No agents match ‘${trimmedQuery}’`}</EmptyTitle>
-                    <EmptyDescription>Try a different search or clear the filter.</EmptyDescription>
+                    <EmptyTitle>
+                      {trimmedQuery ? `No agents match ‘${trimmedQuery}’` : "No matching agents"}
+                    </EmptyTitle>
+                    <EmptyDescription>Try a different search or clear your filter.</EmptyDescription>
                     <Button type="button" variant="outline" size="sm" onClick={resetControls}>
                       Reset
                     </Button>
@@ -608,246 +860,210 @@ export function PerUserTable({
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border/50 px-4 py-2">
-                <ul
-                  aria-label="Channel colours"
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-                >
-                  {KIND_META.map(({ key, label, bar }) => (
-                    <li key={key} className="inline-flex items-center gap-1.5">
-                      <span
-                        className={cn("size-2 shrink-0 rounded-full", bar)}
-                        aria-hidden
-                      />
-                      {label}
-                    </li>
-                  ))}
-                </ul>
-                <span className="text-xs text-muted-foreground tabular-nums lg:hidden">
-                  {countLabel}
-                </span>
-              </div>
-
-              {/* Desktop table */}
-              <div className="hidden overflow-x-auto md:block">
-                <Table className="[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4">
-                  <TableHeader>
-                    <TableRow className="bg-muted/35 hover:bg-muted/35">
-                      <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Agent
-                      </TableHead>
-                      {SORT_COLUMNS.map(({ key, label }) => (
-                        <TableHead
-                          key={key}
-                          aria-sort={
-                            sortKey === key
-                              ? sortDir === "desc"
-                                ? "descending"
-                                : "ascending"
-                              : "none"
-                          }
-                          className="py-2.5 text-right tabular-nums"
-                        >
-                          <SortHeaderButton
-                            label={label}
-                            column={key}
-                            sortKey={sortKey}
-                            sortDir={sortDir}
-                            onToggle={toggleSort}
-                          />
+                <div className="hidden overflow-x-auto md:block">
+                  <Table className="[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4">
+                    <TableHeader>
+                      <TableRow className="bg-muted/35 hover:bg-muted/35">
+                        <TableHead className="py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Agent
                         </TableHead>
-                      ))}
-                      <TableHead className="py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap text-muted-foreground tabular-nums">
-                        Last activity
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pagedRows.map((row) => {
-                      const expanded = expandedIds.has(row.agent_id);
-                      const rate = convRate(row);
-                      return (
-                        <Fragment key={row.agent_id}>
+                        {SORT_COLUMNS.map(({ key, label }) => (
+                          <TableHead
+                            key={key}
+                            aria-sort={
+                              sortKey === key
+                                ? sortDir === "desc"
+                                  ? "descending"
+                                  : "ascending"
+                                : "none"
+                            }
+                            className="py-2.5 text-right tabular-nums"
+                          >
+                            <SortHeaderButton
+                              label={label}
+                              column={key}
+                              sortKey={sortKey}
+                              sortDir={sortDir}
+                              onToggle={toggleSort}
+                            />
+                          </TableHead>
+                        ))}
+                        <TableHead className="py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap text-muted-foreground">
+                          Last activity
+                        </TableHead>
+                        <TableHead className="w-20 py-2.5 text-right">
+                          <span className="sr-only">Open</span>
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pagedRows.map((row) => {
+                        const rate = convRate(row);
+                        const href = `/customer-activation/telemarketing/telemarketing-agent-report/${row.agent_id}`;
+                        return (
                           <TableRow
-                            className="cursor-pointer transition-colors hover:bg-muted/30"
+                            key={row.agent_id}
+                            className="group cursor-pointer transition-colors hover:bg-muted/35"
                             onClick={(event) => {
                               if (isRowClickIgnored(event.target)) return;
-                              router.push(
-                                `/customer-activation/telemarketing/telemarketing-agent-report/${row.agent_id}`,
-                              );
+                              router.push(href);
                             }}
                           >
-                            <TableCell className="min-w-0 py-2.5">
-                              <span className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  data-no-row-click
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleExpand(row.agent_id);
-                                  }}
-                                  aria-expanded={expanded}
-                                  aria-controls={`breakdown-${row.agent_id}`}
-                                  aria-label={`${expanded ? "Collapse" : "Expand"} channel breakdown for ${row.display_name}`}
-                                  title={`${expanded ? "Collapse" : "Expand"} breakdown`}
-                                  className="rounded p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2"
+                            <TableCell className="py-3">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <span
+                                  aria-hidden
+                                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground"
                                 >
-                                  <ChevronDown
-                                    className={cn(
-                                      "size-4 shrink-0 text-muted-foreground transition-transform",
-                                      expanded && "rotate-180",
-                                    )}
-                                  />
-                                </button>
-                                <Link
-                                  href={`/customer-activation/telemarketing/telemarketing-agent-report/${row.agent_id}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  title={`${row.display_name} (${row.agent_code})`}
-                                  aria-label={`Open history for ${row.display_name}, ${row.agent_code}`}
-                                  className="block max-w-48 truncate text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 sm:max-w-56"
-                                >
-                                  {row.display_name}
-                                </Link>
-                              </span>
-                              <span className="block pl-6 font-mono text-xs text-muted-foreground">
-                                {row.agent_code}
-                              </span>
+                                  {initialsOf(row.display_name)}
+                                </span>
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className="block max-w-52 truncate text-sm font-medium text-foreground"
+                                      title={row.display_name}
+                                    >
+                                      {row.display_name}
+                                    </span>
+                                    {meAgentId === row.agent_id ? (
+                                      <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                        You
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <span className="block font-mono text-[11px] text-muted-foreground">
+                                    {row.agent_code}
+                                  </span>
+                                </div>
+                              </div>
                             </TableCell>
-                            <TableCell className="py-2.5 text-right tabular-nums">
-                              <span className="font-semibold tabular-nums">
-                                {row.activities_total}
-                              </span>
+                            <TableCell className="py-3 text-right tabular-nums">
                               <span
-                                className="block text-xs text-muted-foreground tabular-nums"
-                                title={compactSummary(row)}
+                                className="text-sm font-semibold text-foreground"
+                                title={breakdownTooltip(row)}
                               >
-                                {compactSummary(row)}
+                                {row.activities_total.toLocaleString()}
                               </span>
-                              <DistributionBar row={row} />
+                              <MicroMixBar row={row} />
                             </TableCell>
-                            <TableCell className="py-2.5 text-right text-sm tabular-nums">
-                              {row.leads_claimed}
+                            <TableCell className="py-3 text-right text-sm tabular-nums text-foreground">
+                              {row.leads_claimed.toLocaleString()}
                             </TableCell>
-                            <TableCell className="py-2.5 text-right tabular-nums">
-                              <StatusPill tone={row.conversions > 0 ? "success" : "neutral"}>
-                                <span className="tabular-nums">{row.conversions}</span>
-                              </StatusPill>
+                            <TableCell className="py-3 text-right tabular-nums">
+                              <span
+                                className={cn(
+                                  "text-sm font-semibold",
+                                  row.conversions > 0 ? "text-success" : "text-muted-foreground/60",
+                                )}
+                              >
+                                {row.conversions}
+                              </span>
                             </TableCell>
-                            <TableCell className="py-2.5 text-right text-sm text-muted-foreground tabular-nums">
+                            <TableCell className="py-3 text-right text-xs tabular-nums text-muted-foreground">
                               {rate === null ? "—" : `${(rate * 100).toFixed(1)}%`}
                             </TableCell>
-                            <TableCell className="py-2.5 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                            <TableCell className="whitespace-nowrap py-3 text-right text-xs tabular-nums text-muted-foreground">
                               {formatDbDateTime(row.last_activity_at)}
                             </TableCell>
-                          </TableRow>
-                          <TableRow
-                            id={`breakdown-${row.agent_id}`}
-                            hidden={!expanded}
-                            aria-label={`Channel breakdown for ${row.display_name}`}
-                          >
-                            <TableCell colSpan={6} className="bg-muted/25 py-2.5">
-                              <BreakdownDetail row={row} />
+                            <TableCell className="py-3 text-right">
+                              <Link
+                                href={href}
+                                onClick={(e) => e.stopPropagation()}
+                                aria-label={`Open history for ${row.display_name}`}
+                                className="inline-flex h-7 items-center gap-1 rounded-md bg-primary/10 px-2 text-xs font-medium text-primary opacity-0 transition-opacity hover:bg-primary hover:text-primary-foreground group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                              >
+                                View
+                                <ArrowUpRight className="size-3" aria-hidden />
+                              </Link>
                             </TableCell>
                           </TableRow>
-                        </Fragment>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
 
-              {/* Mobile card fallback */}
-              <ul className="divide-y divide-border md:hidden">
-                {pagedRows.map((row) => {
-                  const expanded = expandedIds.has(row.agent_id);
-                  const rate = convRate(row);
-                  return (
-                    <li key={row.agent_id} className="px-4 py-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <Link
-                            href={`/customer-activation/telemarketing/telemarketing-agent-report/${row.agent_id}`}
-                            className="text-sm font-medium break-words underline-offset-4 hover:underline"
+                {/* Mobile card fallback */}
+                <ul className="divide-y divide-border md:hidden">
+                  {pagedRows.map((row) => {
+                    const rate = convRate(row);
+                    const href = `/customer-activation/telemarketing/telemarketing-agent-report/${row.agent_id}`;
+                    return (
+                      <li
+                        key={row.agent_id}
+                        onClick={() => router.push(href)}
+                        className="cursor-pointer space-y-2.5 p-4 transition-colors hover:bg-muted/30"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              aria-hidden
+                              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground"
+                            >
+                              {initialsOf(row.display_name)}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">{row.display_name}</p>
+                              <p className="font-mono text-xs text-muted-foreground">
+                                {row.agent_code}
+                              </p>
+                            </div>
+                          </div>
+                          <span
+                            className={cn(
+                              "text-xs font-semibold tabular-nums",
+                              row.conversions > 0 ? "text-success" : "text-muted-foreground",
+                            )}
                           >
-                            {row.display_name}
-                          </Link>
-                          <p className="font-mono text-xs text-muted-foreground">
-                            {row.agent_code}
-                          </p>
+                            {row.conversions} won
+                          </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <StatusPill tone={row.conversions > 0 ? "success" : "neutral"}>
-                            <span className="tabular-nums">{row.conversions} won</span>
-                          </StatusPill>
-                          <button
-                            type="button"
-                            onClick={() => toggleExpand(row.agent_id)}
-                            aria-expanded={expanded}
-                            aria-label={`${expanded ? "Collapse" : "Expand"} breakdown for ${row.display_name}`}
-                            className="rounded p-1 text-muted-foreground hover:bg-muted"
-                          >
-                            <ChevronDown
-                              className={cn(
-                                "size-4 transition-transform",
-                                expanded && "rotate-180",
-                              )}
-                            />
-                          </button>
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div>
+                            <span className="text-muted-foreground">Outreach</span>
+                            <p className="font-semibold tabular-nums">{row.activities_total}</p>
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground">Claimed</span>
+                            <p className="font-semibold tabular-nums">{row.leads_claimed}</p>
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground">Conv. rate</span>
+                            <p className="font-semibold tabular-nums">
+                              {rate === null ? "—" : `${(rate * 100).toFixed(1)}%`}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                        <div>
-                          <span className="text-muted-foreground">Activities</span>
-                          <p className="font-semibold tabular-nums">{row.activities_total}</p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Claimed</span>
-                          <p className="font-semibold tabular-nums">{row.leads_claimed}</p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Conv. rate</span>
-                          <p className="font-semibold tabular-nums">
-                            {rate === null ? "—" : `${(rate * 100).toFixed(1)}%`}
-                          </p>
-                        </div>
-                      </div>
-                      <DistributionBar row={row} />
-                      <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-                        Last active: {formatDbDateTime(row.last_activity_at)}
-                      </p>
-                      {expanded ? (
-                        <div className="mt-2 border-t border-border/50 pt-2">
-                          <BreakdownDetail row={row} />
-                        </div>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          Last active: {formatDbDateTime(row.last_activity_at)}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
 
-              {/* Uniform pagination footer */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-4 py-2.5">
-                <p className="text-xs tabular-nums text-muted-foreground">
-                  Showing {rangeStart}–{rangeEnd} of {visibleRows.length}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground">Rows per page</span>
-                    <Select value={String(pageSize)} onValueChange={handlePageSizeChange}>
-                      <SelectTrigger className="h-8 w-[72px] px-2 text-xs" aria-label="Rows per page">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-60">
-                        {PAGE_SIZE_OPTIONS.map((size) => (
-                          <SelectItem key={size} value={String(size)} className="text-xs tabular-nums">
-                            {size}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {totalPages > 1 && (
-                    <div className="flex items-center gap-1">
+                {/* QA.MD §11 always-visible pagination footer */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-4 py-2.5">
+                  <p className="text-xs tabular-nums text-muted-foreground">
+                    Showing {rangeStart}–{rangeEnd} of {visibleRows.length}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground">Rows per page</span>
+                      <Select value={String(pageSize)} onValueChange={handlePageSizeChange}>
+                        <SelectTrigger className="h-8 w-[72px] px-2 text-xs" aria-label="Rows per page">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60">
+                          {PAGE_SIZE_OPTIONS.map((size) => (
+                            <SelectItem key={size} value={String(size)} className="text-xs tabular-nums">
+                              {size}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex items-center gap-1.5">
                       <Button
                         type="button"
                         variant="outline"
@@ -857,12 +1073,13 @@ export function PerUserTable({
                         onClick={() => setPage((p) => Math.max(1, p - 1))}
                         aria-label="Previous page"
                       >
-                        <ChevronLeft className="size-3.5" aria-hidden />
+                        <ChevronLeft className="size-4" aria-hidden />
                       </Button>
                       <Input
                         aria-label="Page number"
                         inputMode="numeric"
                         value={pageInput}
+                        disabled={totalPages <= 1}
                         onChange={(e) => setPageInput(e.target.value.replace(/[^\d]/g, ""))}
                         onBlur={commitPageInput}
                         onKeyDown={(e) => {
@@ -870,7 +1087,7 @@ export function PerUserTable({
                         }}
                         className="h-8 w-12 text-center text-xs tabular-nums"
                       />
-                      <span className="px-1 text-xs tabular-nums text-muted-foreground">
+                      <span className="text-xs tabular-nums text-muted-foreground">
                         of {totalPages}
                       </span>
                       <Button
@@ -882,12 +1099,11 @@ export function PerUserTable({
                         onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                         aria-label="Next page"
                       >
-                        <ChevronRight className="size-3.5" aria-hidden />
+                        <ChevronRight className="size-4" aria-hidden />
                       </Button>
                     </div>
-                  )}
+                  </div>
                 </div>
-              </div>
               </>
             )}
           </div>

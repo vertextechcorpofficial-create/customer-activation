@@ -10,7 +10,7 @@ import { cookies } from "next/headers";
 import { COOKIE_NAME } from "@/lib/auth-utils";
 import { dFetch } from "../utils/directus";
 import { resolveAgentId } from "./claim-service";
-import type { LeadAgent, LeadView, Stage } from "../types/pipeline.schema";
+import type { LeadAgent, LeadTagView, LeadView, Stage } from "../types/pipeline.schema";
 
 const STAGE_CAP = 100;
 
@@ -20,6 +20,7 @@ export interface BoardFilters {
   perStageLimit?: number;
   search?: string;
   productId?: number;
+  tagId?: number;
   claimScope?: BoardClaimScope;
   includeCold?: boolean;
 }
@@ -28,6 +29,7 @@ export interface BoardLead extends LeadView {
   claimant_count: number;
   pending_target_stage_name?: string | null;
   is_cold: boolean;
+  tags: LeadTagView[];
 }
 
 export interface BoardColumn {
@@ -66,6 +68,7 @@ export async function listBoardLeads({
   perStageLimit = 50,
   search,
   productId,
+  tagId,
   claimScope = "all",
   includeCold = false,
 }: BoardFilters = {}): Promise<BoardColumn[]> {
@@ -107,6 +110,20 @@ export async function listBoardLeads({
     allClaimedIds = [...new Set((rows ?? []).map((r) => r.lead_id))];
   }
 
+  // Resolve tag-filter lead ID constraint once across all columns.
+  let taggedLeadIds: number[] | null = null;
+  if (tagId !== undefined && Number.isInteger(tagId)) {
+    const tagLinkFilter = encodeURIComponent(JSON.stringify({ tag_id: { _eq: tagId } }));
+    const tagRows = checked<{ data: Array<{ lead_id: number }> }>(
+      await dFetch(`/items/telemarketing_lead_tag?filter=${tagLinkFilter}&limit=-1&fields=lead_id`),
+      "load tagged leads",
+    ).data;
+    taggedLeadIds = [...new Set((tagRows ?? []).map((r) => r.lead_id))];
+    if (taggedLeadIds.length === 0) {
+      return stages.map((stage) => ({ stage_id: stage.stage_id, leads: [], total: 0 }));
+    }
+  }
+
   const cutoff = coldCutoffPht();
   const trimmedSearch = search?.trim();
 
@@ -138,6 +155,9 @@ export async function listBoardLeads({
         clauses.push({ lead_id: { _in: myClaimedIds } });
       } else if (allClaimedIds !== null && allClaimedIds.length > 0) {
         clauses.push({ lead_id: { _nin: allClaimedIds } });
+      }
+      if (taggedLeadIds !== null) {
+        clauses.push({ lead_id: { _in: taggedLeadIds } });
       }
 
       const filterObj = clauses.length === 1 ? clauses[0] : { _and: clauses };
@@ -191,6 +211,37 @@ export async function listBoardLeads({
     }
   }
 
+  const tagsByLeadId = new Map<number, LeadTagView[]>();
+  if (leadIds.length > 0) {
+    const linkFilter = encodeURIComponent(JSON.stringify({ lead_id: { _in: leadIds } }));
+    const links = checked<{ data: Array<{ lead_id: number; tag_id: number }> }>(
+      await dFetch(
+        `/items/telemarketing_lead_tag?filter=${linkFilter}&limit=-1&fields=lead_id,tag_id`,
+      ),
+      "load lead tags",
+    ).data;
+    const distinctTagIds = [
+      ...new Set((links ?? []).map((l) => l.tag_id).filter((id) => Number.isInteger(id))),
+    ];
+    if (distinctTagIds.length > 0) {
+      const tagFilter = encodeURIComponent(JSON.stringify({ tag_id: { _in: distinctTagIds } }));
+      const tagRows = checked<{ data: LeadTagView[] }>(
+        await dFetch(
+          `/items/telemarketing_tag?filter=${tagFilter}&limit=-1&fields=tag_id,tag_name,color`,
+        ),
+        "load tags",
+      ).data;
+      const tagById = new Map((tagRows ?? []).map((t) => [t.tag_id, t]));
+      for (const link of links ?? []) {
+        const tag = tagById.get(link.tag_id);
+        if (!tag) continue;
+        const bucket = tagsByLeadId.get(link.lead_id) ?? [];
+        if (!bucket.some((t) => t.tag_id === tag.tag_id)) bucket.push(tag);
+        tagsByLeadId.set(link.lead_id, bucket);
+      }
+    }
+  }
+
   return pages.map((page) => ({
     stage_id: page.stage_id,
     total: page.total,
@@ -202,6 +253,7 @@ export async function listBoardLeads({
           ? (pendingTargetByVerifId.get(lead.pending_verification_id) ?? null)
           : null,
       is_cold: isLeadCold(lead, cutoff),
+      tags: tagsByLeadId.get(lead.lead_id) ?? [],
     })),
   }));
 }

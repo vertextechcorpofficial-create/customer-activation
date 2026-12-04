@@ -72,7 +72,17 @@ export async function POST(req: NextRequest) {
                 { status: 409 },
             );
         }
-        return NextResponse.json({ success: true, data: result.prospect }, { status: 201 });
+        return NextResponse.json(
+            {
+                success: true,
+                data: {
+                    ...result.prospect,
+                    lead_id: result.lead?.lead_id ?? null,
+                    lead_code: result.lead?.lead_code ?? null,
+                },
+            },
+            { status: 201 },
+        );
     } catch (error) {
         console.error("POST new-customer prospect failed:", error);
         const status = error instanceof ProspectServiceError ? error.status : 500;

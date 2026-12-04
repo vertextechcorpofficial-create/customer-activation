@@ -38,11 +38,13 @@ import {
   Inbox,
   Layers,
   Lock,
+  Package,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
   Snowflake,
+  Tag,
   Users,
   X,
 } from "lucide-react";
@@ -77,7 +79,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { MoveLeadDialog } from "./move-lead-dialog";
 import { StatusPill } from "./status-pill";
-import { stageAccentClass, stageTone } from "../lib/stage-tone";
+import { stageAccentClass, stageDotClass, stageTone } from "../lib/stage-tone";
 import { useBoard } from "../hooks/use-board";
 import { isTerminalStage, type LeadView, type Stage } from "../types/pipeline.schema";
 import type { BoardClaimScope, BoardLead } from "../services/board-service";
@@ -92,8 +94,40 @@ interface TelemarketingProduct {
 
 const PRODUCTS_ENDPOINT =
   "/api/customer-activation/telemarketing/telemarketing-products?limit=200";
+const TAGS_ENDPOINT =
+  "/api/customer-activation/telemarketing/telemarketing-tags?limit=100";
 
 const ALL_PRODUCTS = "__all__";
+const ALL_TAGS = "__all__";
+
+interface TelemarketingTag {
+  tag_id: number;
+  tag_code: string;
+  tag_name: string;
+  color: string | null;
+  is_active: number | boolean;
+}
+
+function useTags(): { tags: TelemarketingTag[] } {
+  const [tags, setTags] = useState<TelemarketingTag[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(TAGS_ENDPOINT, { cache: "no-store", signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { success?: boolean; data?: TelemarketingTag[] } | null) => {
+        if (!body?.success || !Array.isArray(body.data)) return;
+        const active = body.data
+          .filter((t) => Number(t.is_active) === 1)
+          .sort((a, b) => a.tag_name.localeCompare(b.tag_name));
+        setTags(active);
+      })
+      .catch(() => {
+        // Non-blocking: tag filter falls back to empty list.
+      });
+    return () => controller.abort();
+  }, []);
+  return { tags };
+}
 
 function useProducts(): { products: TelemarketingProduct[] } {
   const [products, setProducts] = useState<TelemarketingProduct[]>([]);
@@ -128,6 +162,12 @@ function parseDate(raw: string): Date | null {
 function formatDay(raw: string): string {
   const date = parseDate(raw);
   return date ? date.toLocaleDateString("en-PH", { month: "short", day: "numeric" }) : raw;
+}
+
+function isFollowUpOverdue(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const parsed = parseDate(raw);
+  return parsed !== null && parsed.getTime() < Date.now();
 }
 
 function formatRelative(raw: string): string {
@@ -241,6 +281,137 @@ function BoardProductCombobox({
   );
 }
 
+function BoardTagCombobox({
+  options,
+  value,
+  onChange,
+}: {
+  options: TelemarketingTag[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const showAll = query === "" || "all tags".includes(query);
+  const filtered = query
+    ? options.filter(
+        (tag) =>
+          tag.tag_name.toLowerCase().includes(query) ||
+          tag.tag_code.toLowerCase().includes(query),
+      )
+    : options;
+  const selected = options.find((tag) => String(tag.tag_id) === value);
+  const label = selected?.tag_name ?? "All tags";
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-label="Filter by tag"
+          className="h-8 w-full justify-between px-2.5 text-xs font-normal sm:w-40"
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+            {selected?.color ? (
+              <span
+                className="size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: selected.color }}
+                aria-hidden
+              />
+            ) : (
+              <Tag className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+            )}
+            <span
+              className={cn("min-w-0 flex-1 truncate", !selected && "text-muted-foreground")}
+              title={label}
+            >
+              {label}
+            </span>
+          </span>
+          <ChevronsUpDown className="ml-1 size-3.5 shrink-0 opacity-50" aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[260px] max-w-[calc(100vw-2rem)] p-0">
+        <Command shouldFilter={false}>
+          <CommandInput placeholder="Search tags…" value={search} onValueChange={setSearch} />
+          <CommandList
+            className="max-h-64 overflow-y-auto overscroll-contain"
+            onWheel={(e) => e.stopPropagation()}
+          >
+            <CommandEmpty>No tags found.</CommandEmpty>
+            <CommandGroup>
+              {showAll ? (
+                <CommandItem
+                  value={ALL_TAGS}
+                  onSelect={() => {
+                    onChange(ALL_TAGS);
+                    setOpen(false);
+                    setSearch("");
+                  }}
+                >
+                  <Check
+                    className={cn(
+                      "mr-2 size-4 shrink-0",
+                      value === ALL_TAGS ? "opacity-100" : "opacity-0",
+                    )}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate">All tags</span>
+                </CommandItem>
+              ) : null}
+              {filtered.map((tag) => {
+                const isSelected = value === String(tag.tag_id);
+                return (
+                  <CommandItem
+                    key={tag.tag_id}
+                    value={`${tag.tag_name} ${tag.tag_code} ${tag.tag_id}`}
+                    onSelect={() => {
+                      onChange(String(tag.tag_id));
+                      setOpen(false);
+                      setSearch("");
+                    }}
+                  >
+                    <Check
+                      className={cn("mr-2 size-4 shrink-0", isSelected ? "opacity-100" : "opacity-0")}
+                      aria-hidden
+                    />
+                    <span
+                      className="mr-2 size-2.5 shrink-0 rounded-full border border-border/60"
+                      style={{ backgroundColor: tag.color ?? "transparent" }}
+                      aria-hidden
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate" title={tag.tag_name}>
+                        {tag.tag_name}
+                      </span>
+                      <span
+                        className="block truncate font-mono text-[11px] text-muted-foreground"
+                        title={tag.tag_code}
+                      >
+                        {tag.tag_code}
+                      </span>
+                    </div>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function MoveMenu({
   lead,
   stages,
@@ -305,18 +476,24 @@ function CardVisual({
   className?: string;
   navigable?: boolean;
 }) {
-  const contactName = lead.contact_name || "—";
-  const contactValue = lead.mobile || lead.email;
+  const contactName = lead.contact_name?.trim() || null;
+  const contactValue = lead.mobile?.trim() || lead.email?.trim() || null;
   const productName =
     lead.product_id == null ? null : (productsById.get(lead.product_id) ?? null);
   const leadHref = `/customer-activation/telemarketing/telemarketing-pipeline/leads/${lead.lead_id}`;
-  const hasBadges =
-    productName !== null || lead.pending_verification_id != null || lead.is_cold;
+  const tags = lead.tags ?? [];
+  const visibleTags = tags.slice(0, 3);
+  const extraTagCount = tags.length - visibleTags.length;
+  const hasChips = productName !== null || tags.length > 0;
+  const followUpOverdue = isFollowUpOverdue(lead.next_follow_up_at);
+  const isVerifying = lead.pending_verification_id != null;
 
   return (
     <article
       className={cn(
-        "group relative min-w-0 rounded-lg border border-border/80 bg-card p-2.5 shadow-xs transition-shadow hover:border-border hover:shadow-sm",
+        "group relative min-w-0 rounded-xl border border-border/75 bg-card p-3 shadow-xs transition-all hover:border-border hover:shadow-sm",
+        isVerifying && "border-l-2 border-l-warning",
+        !isVerifying && lead.is_cold && "border-l-2 border-l-info/70",
         className,
       )}
     >
@@ -324,99 +501,173 @@ function CardVisual({
         <Link
           href={leadHref}
           aria-label={`Open lead ${lead.lead_code} ${lead.company_name}`}
-          className="absolute inset-0 z-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="absolute inset-0 z-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         />
       ) : null}
 
-      {/* Row 1: Grip/Lock + Company + Hover Move */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        {dragHandle ? <span className="relative z-10 shrink-0">{dragHandle}</span> : null}
-        <span className="min-w-0 flex-1 text-[13px] font-medium leading-tight group-hover:underline">
-          <span className="block truncate" title={lead.company_name}>
-            {lead.company_name}
-          </span>
-        </span>
-        {moveControl ? <span className="relative z-10 shrink-0">{moveControl}</span> : null}
-      </div>
-
-      {/* Row 2: Contact + phone/email */}
-      <p className="mt-1 flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate" title={contactName}>
-          {contactName}
-        </span>
-        {contactValue ? (
-          <span className="shrink-0 tabular-nums text-[11px]">{contactValue}</span>
-        ) : null}
-      </p>
-
-      {/* Row 3: Compact metadata */}
-      <dl className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
-        <div className="flex items-center">
-          <dt className="sr-only">Lead code</dt>
-          <dd className="font-mono tabular-nums" title={lead.lead_code}>
+      {/* Top micro-header: lead code + drag/lock + status + hover Move */}
+      <div className="flex min-w-0 items-center justify-between gap-1.5">
+        <div className="flex min-w-0 items-center gap-1">
+          {dragHandle ? <span className="relative z-10 shrink-0">{dragHandle}</span> : null}
+          <span
+            className="truncate font-mono text-[11px] text-muted-foreground/85 tabular-nums"
+            title={lead.lead_code}
+          >
             {lead.lead_code}
-          </dd>
+          </span>
         </div>
-        <div className="flex items-center gap-1">
-          <Users className="size-3 shrink-0" aria-hidden />
-          <dt className="sr-only">Claimants</dt>
-          <dd className="tabular-nums">{lead.claimant_count}</dd>
-        </div>
-        {lead.last_activity_at ? (
-          <div className="flex items-center gap-1">
-            <Clock className="size-3 shrink-0" aria-hidden />
-            <dt className="sr-only">Last activity</dt>
-            <dd>{formatRelative(lead.last_activity_at)}</dd>
-          </div>
-        ) : null}
-        {lead.next_follow_up_at ? (
-          <div className="flex items-center gap-1">
-            <CalendarClock className="size-3 shrink-0" aria-hidden />
-            <dt className="sr-only">Next follow-up</dt>
-            <dd>{formatDay(lead.next_follow_up_at)}</dd>
-          </div>
-        ) : null}
-      </dl>
-
-      {/* Conditional Row 4: Chips only when present */}
-      {hasBadges ? (
-        <div className="mt-2 flex flex-wrap items-center gap-1">
-          {productName ? (
-            <span
-              className="max-w-32 truncate rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
-              title={productName}
-            >
-              {productName}
-            </span>
-          ) : null}
-          {lead.pending_verification_id != null ? (
+        <div className="flex shrink-0 items-center gap-1">
+          {isVerifying ? (
             <StatusPill
               tone="warning"
-              className="max-w-full truncate px-1.5 py-0 text-[11px]"
+              className="max-w-32 truncate px-1.5 py-0 text-[10px]"
               title={
                 lead.pending_target_stage_name
                   ? `Under verification for ${lead.pending_target_stage_name}`
                   : "Under verification"
               }
             >
-              <ShieldAlert className="mr-1 inline size-3 shrink-0" aria-hidden />
-              {lead.pending_target_stage_name
-                ? `Verifying → ${lead.pending_target_stage_name}`
-                : "Verifying"}
+              <ShieldAlert className="size-2.5 shrink-0" aria-hidden />
+              <span className="truncate">
+                {lead.pending_target_stage_name ? lead.pending_target_stage_name : "Verifying"}
+              </span>
             </StatusPill>
-          ) : null}
-          {lead.is_cold ? (
+          ) : lead.is_cold ? (
             <StatusPill
               tone="info"
-              className="px-1.5 py-0 text-[11px]"
+              className="px-1.5 py-0 text-[10px]"
               title="No movement for more than 3 months"
             >
-              <Snowflake className="mr-1 inline size-3 shrink-0" aria-hidden />
+              <Snowflake className="size-2.5 shrink-0" aria-hidden />
               Cold
             </StatusPill>
           ) : null}
+          {moveControl ? <span className="relative z-10 shrink-0">{moveControl}</span> : null}
+        </div>
+      </div>
+
+      {/* Primary title + contact */}
+      <div className="mt-1.5 min-w-0 space-y-0.5">
+        <p
+          className="truncate text-[13.5px] font-semibold leading-snug text-foreground group-hover:text-primary"
+          title={lead.company_name}
+        >
+          {lead.company_name}
+        </p>
+        {contactName || contactValue ? (
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {contactName ? (
+              <span className="min-w-0 truncate" title={contactName}>
+                {contactName}
+              </span>
+            ) : null}
+            {contactName && contactValue ? (
+              <span aria-hidden className="shrink-0 text-border">
+                ·
+              </span>
+            ) : null}
+            {contactValue ? (
+              <span className="shrink-0 truncate text-[11px] tabular-nums" title={contactValue}>
+                {contactValue}
+              </span>
+            ) : null}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Product + colour-tinted tag pills */}
+      {hasChips ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1">
+          {productName ? (
+            <span
+              className="inline-flex max-w-36 items-center gap-1 rounded-md border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground/80"
+              title={productName}
+            >
+              <Package className="size-2.5 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="truncate">{productName}</span>
+            </span>
+          ) : null}
+          {visibleTags.map((tag) => (
+            <span
+              key={tag.tag_id}
+              className="inline-flex max-w-28 items-center gap-1 rounded-md border border-border/50 bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-foreground/85"
+              style={
+                tag.color
+                  ? {
+                      backgroundColor: `${tag.color}18`,
+                      borderColor: `${tag.color}38`,
+                    }
+                  : undefined
+              }
+              title={tag.tag_name}
+            >
+              {tag.color ? (
+                <span
+                  className="size-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: tag.color }}
+                  aria-hidden
+                />
+              ) : null}
+              <span className="truncate">{tag.tag_name}</span>
+            </span>
+          ))}
+          {extraTagCount > 0 ? (
+            <span
+              className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground"
+              title={tags
+                .slice(3)
+                .map((t) => t.tag_name)
+                .join(", ")}
+            >
+              +{extraTagCount}
+            </span>
+          ) : null}
         </div>
       ) : null}
+
+      {/* Footer: activity/follow-up on left, claimants on right */}
+      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {lead.next_follow_up_at ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 truncate tabular-nums",
+                followUpOverdue && "font-medium text-warning",
+              )}
+              title={`Next follow-up: ${formatDay(lead.next_follow_up_at)}`}
+            >
+              <CalendarClock className="size-3 shrink-0" aria-hidden />
+              {formatDay(lead.next_follow_up_at)}
+            </span>
+          ) : lead.last_activity_at ? (
+            <span
+              className="inline-flex items-center gap-1 truncate tabular-nums"
+              title={`Last activity ${formatRelative(lead.last_activity_at)}`}
+            >
+              <Clock className="size-3 shrink-0" aria-hidden />
+              {formatRelative(lead.last_activity_at)}
+            </span>
+          ) : (
+            <span className="text-muted-foreground/60">No activity yet</span>
+          )}
+        </div>
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+            lead.claimant_count > 0
+              ? "bg-primary/10 text-primary"
+              : "text-muted-foreground/70",
+          )}
+          title={
+            lead.claimant_count === 0
+              ? "Unclaimed"
+              : `${lead.claimant_count} ${lead.claimant_count === 1 ? "agent" : "agents"} claimed`
+          }
+        >
+          <Users className="size-3 shrink-0" aria-hidden />
+          {lead.claimant_count}
+        </span>
+      </div>
     </article>
   );
 }
@@ -476,9 +727,9 @@ function SortableCard({
               {...listeners}
               aria-label={`Drag ${lead.company_name} to another stage`}
               title="Drag to move to another stage"
-              className="shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground hover:text-foreground active:cursor-grabbing"
+              className="shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground/70 transition-opacity hover:text-foreground active:cursor-grabbing"
             >
-              <GripVertical className="size-3.5" aria-hidden />
+              <GripVertical className="size-3" aria-hidden />
             </button>
           )
         }
@@ -534,21 +785,30 @@ function StageColumn({
       ref={setNodeRef}
       data-stage-column={stage.stage_id}
       className={cn(
-        "flex h-full min-h-0 w-72 shrink-0 snap-start flex-col rounded-xl border border-border/70 border-t-2 bg-muted/25",
+        "flex h-full min-h-0 w-[296px] shrink-0 snap-start flex-col rounded-xl border border-border/70 border-t-2 bg-muted/25",
         stageAccentClass(tone),
         isOver && "ring-2 ring-primary",
       )}
     >
-      <header className="flex min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2">
-        <h2 className="min-w-0 truncate text-xs font-semibold tracking-wide uppercase text-foreground/90" title={stage.stage_name}>
-          {stage.stage_name}
-        </h2>
-        <StatusPill tone={tone} className="shrink-0 rounded-full px-2 py-0 text-[11px] tabular-nums" aria-label={countLabel}>
+      <header className="flex min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={cn("size-2 shrink-0 rounded-full", stageDotClass(tone))}
+            aria-hidden
+          />
+          <h2 className="min-w-0 truncate text-xs font-semibold text-foreground" title={stage.stage_name}>
+            {stage.stage_name}
+          </h2>
+        </div>
+        <span
+          className="shrink-0 rounded-full border border-border/60 bg-background/80 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
+          aria-label={countLabel}
+        >
           {leads.length < total ? `${leads.length}/${total}` : total}
-        </StatusPill>
+        </span>
       </header>
 
-      <div data-column-scroll className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div data-column-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
         {total === 0 ? (
           <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border/70 text-center text-xs text-muted-foreground">
             <Inbox className="size-4 opacity-60" aria-hidden />
@@ -589,6 +849,7 @@ export function PipelineBoard() {
   const [search, setSearch] = useState("");
   const [debouncedSearch] = useDebounce(search, 300);
   const [productFilter, setProductFilter] = useState<string>(ALL_PRODUCTS);
+  const [tagFilter, setTagFilter] = useState<string>(ALL_TAGS);
   const [claimScope, setClaimScope] = useState<BoardClaimScope>("all");
   const [includeCold, setIncludeCold] = useState(false);
   const [showClosed, setShowClosed] = useState(true);
@@ -596,10 +857,12 @@ export function PipelineBoard() {
   const { columns, isLoading, error, refresh } = useBoard({
     search: debouncedSearch,
     productId: productFilter === ALL_PRODUCTS ? undefined : Number(productFilter),
+    tagId: tagFilter === ALL_TAGS ? undefined : Number(tagFilter),
     claimScope,
     includeCold,
   });
   const { products } = useProducts();
+  const { tags } = useTags();
   const productsById = useMemo(
     () => new Map(products.map((p) => [p.product_id, p.name])),
     [products],
@@ -616,6 +879,7 @@ export function PipelineBoard() {
   const isFiltered =
     search.trim() !== "" ||
     productFilter !== ALL_PRODUCTS ||
+    tagFilter !== ALL_TAGS ||
     claimScope !== "all" ||
     includeCold ||
     !showClosed;
@@ -623,6 +887,7 @@ export function PipelineBoard() {
   const resetFilters = () => {
     setSearch("");
     setProductFilter(ALL_PRODUCTS);
+    setTagFilter(ALL_TAGS);
     setClaimScope("all");
     setIncludeCold(false);
     setShowClosed(true);
@@ -676,17 +941,13 @@ export function PipelineBoard() {
         el.scrollLeft += event.deltaY;
         return;
       }
-      // If pointer is inside a column that can actually scroll vertically in this direction, let it.
+      // Scrollable columns always own vertical wheel events so reaching the top/bottom
+      // never jerks the board horizontally (Shift+Wheel still scrolls horizontally anywhere).
       const colScroll = (event.target as HTMLElement | null)?.closest<HTMLElement>(
         "[data-column-scroll]",
       );
       if (colScroll && colScroll.scrollHeight > colScroll.clientHeight + 2) {
-        const scrollingDown = event.deltaY > 0;
-        const atTop = colScroll.scrollTop <= 1;
-        const atBottom = colScroll.scrollTop + colScroll.clientHeight >= colScroll.scrollHeight - 1;
-        if ((scrollingDown && !atBottom) || (!scrollingDown && !atTop)) {
-          return;
-        }
+        return;
       }
       if (el.scrollWidth > el.clientWidth + 2) {
         event.preventDefault();
@@ -864,6 +1125,8 @@ export function PipelineBoard() {
           value={productFilter}
           onChange={setProductFilter}
         />
+
+        <BoardTagCombobox options={tags} value={tagFilter} onChange={setTagFilter} />
 
         <Select
           value={claimScope}

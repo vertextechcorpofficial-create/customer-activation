@@ -59,6 +59,7 @@ export const ProspectCreateSchema = z
         product_interest: z.string().trim().max(191).nullish(),
         need: z.string().trim().nullish(),
         product_id: z.number().int().positive().nullable().optional(),
+        tag_ids: z.array(z.number().int().positive()).max(20).optional(),
     })
     .refine((v) => (v.mobile?.trim() ?? "") !== "" || (v.email?.trim() ?? "") !== "", {
         message: "Mobile or email is required",

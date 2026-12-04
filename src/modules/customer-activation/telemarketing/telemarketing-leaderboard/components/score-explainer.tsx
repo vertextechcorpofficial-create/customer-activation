@@ -69,7 +69,7 @@ export function ScoreExplainer({
             data-no-row-click
             onKeyDown={onSpanKeyDown}
             className={cn(
-              "cursor-pointer underline decoration-dotted underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2",
+              "cursor-pointer border-b border-dashed border-current/25 transition-colors hover:border-current/60 focus-visible:outline-2 focus-visible:outline-offset-2",
               triggerClassName,
             )}
           >
@@ -81,7 +81,7 @@ export function ScoreExplainer({
             data-no-row-click
             onClick={stopBubble}
             className={cn(
-              "cursor-pointer underline decoration-dotted underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2",
+              "cursor-pointer border-b border-dashed border-current/25 transition-colors hover:border-current/60 focus-visible:outline-2 focus-visible:outline-offset-2",
               triggerClassName,
             )}
           >

@@ -13,6 +13,7 @@ export interface UsePoolParams {
   search?: string;
   stageId?: number;
   productId?: number;
+  tagId?: number;
   sort?: PoolSort;
   page?: number;
   limit?: number;
@@ -26,6 +27,7 @@ export function usePool(params: UsePoolParams = {}) {
     search,
     stageId,
     productId,
+    tagId,
     sort,
     page = 1,
     limit = 10,
@@ -41,6 +43,7 @@ export function usePool(params: UsePoolParams = {}) {
     search: search ?? "",
     stageId: stageId ?? null,
     productId: productId ?? null,
+    tagId: tagId ?? null,
     sort: sort ?? null,
     page,
     limit,
@@ -62,6 +65,7 @@ export function usePool(params: UsePoolParams = {}) {
             search: parsed.search?.trim() ? parsed.search.trim() : undefined,
             stageId: parsed.stageId ?? undefined,
             productId: parsed.productId ?? undefined,
+            tagId: parsed.tagId ?? undefined,
             sort: parsed.sort ?? undefined,
             page: parsed.page,
             limit: parsed.limit,

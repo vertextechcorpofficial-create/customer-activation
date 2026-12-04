@@ -110,15 +110,17 @@ export function VerificationReviewDialog({
               {item.verification_status}
             </StatusPill>
           </div>
-          <DialogDescription className="font-mono text-xs tabular-nums">
-            {item.lead_code} · Requested by {item.agent_name} on {formatPhtDisplay(item.created_at)}
+          <DialogDescription className="text-xs">
+            <span className="font-mono tabular-nums">{item.lead_code}</span> · Requested by{" "}
+            {item.agent_name} on{" "}
+            <span className="tabular-nums">{formatPhtDisplay(item.created_at)}</span>
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
           {/* Transition summary */}
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs">
-            <StatusPill tone="neutral">{item.from_stage_name}</StatusPill>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3.5 py-2 text-xs">
+            <span className="font-medium text-muted-foreground">{item.from_stage_name}</span>
             <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden />
             <StatusPill tone={item.requested_is_won ? "success" : "destructive"}>
               {item.requested_stage_name}
@@ -251,7 +253,7 @@ export function VerificationReviewDialog({
           )}
         </div>
 
-        <DialogFooter className="shrink-0 justify-end border-t bg-muted/20 px-6 py-4">
+        <DialogFooter className="shrink-0 justify-end border-t bg-muted/20 px-6 py-3.5">
           <DialogClose asChild>
             <Button type="button" variant="outline" disabled={isSubmitting}>
               {isPending ? "Cancel" : "Close"}

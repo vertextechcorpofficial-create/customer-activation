@@ -34,5 +34,14 @@ export function usePerUserReport(initialPeriod: ReportPeriod = "mtd") {
         void refresh();
     }, [refresh]);
 
-    return { report, rows: report?.rows ?? [], period, setPeriod, isLoading, error, refresh };
+    return {
+        report,
+        rows: report?.rows ?? [],
+        meAgentId: report?.me_agent_id ?? null,
+        period,
+        setPeriod,
+        isLoading,
+        error,
+        refresh,
+    };
 }

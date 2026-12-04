@@ -19,6 +19,7 @@ export interface PoolQueryParams {
   search?: string;
   stageId?: number;
   productId?: number;
+  tagId?: number;
   sort?: PoolSort;
   page?: number;
   limit?: number;
@@ -43,6 +44,7 @@ function poolQs(params: PoolQueryParams): string {
   if (params.search) search.set("search", params.search);
   if (params.stageId !== undefined && params.stageId !== null) search.set("stageId", String(params.stageId));
   if (params.productId !== undefined && params.productId !== null) search.set("productId", String(params.productId));
+  if (params.tagId !== undefined && params.tagId !== null) search.set("tagId", String(params.tagId));
   if (params.includeClosed) search.set("includeClosed", "1");
   if (params.includeCold) search.set("includeCold", "1");
   if (params.sort) search.set("sort", params.sort);

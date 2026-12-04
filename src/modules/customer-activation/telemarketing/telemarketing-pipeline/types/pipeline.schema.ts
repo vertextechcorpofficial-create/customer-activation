@@ -44,6 +44,63 @@ export const ACTIVITY_OUTCOMES = [
   "wrong_number",
 ] as const;
 
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+export type ActivityOutcome = (typeof ACTIVITY_OUTCOMES)[number];
+
+/** Kind-specific outcomes mapped onto the DB-constrained outcome enum. */
+export const OUTCOMES_BY_KIND: Record<
+  Exclude<ActivityKind, "note">,
+  ReadonlyArray<{ value: ActivityOutcome; label: string }>
+> = {
+  call: [
+    { value: "connected", label: "Connected" },
+    { value: "interested", label: "Interested" },
+    { value: "callback", label: "Callback requested" },
+    { value: "no_answer", label: "No answer" },
+    { value: "not_interested", label: "Not interested" },
+    { value: "wrong_number", label: "Wrong number" },
+  ],
+  email: [
+    { value: "connected", label: "Sent / Replied" },
+    { value: "interested", label: "Interested" },
+    { value: "callback", label: "Follow-up needed" },
+    { value: "no_answer", label: "No reply" },
+    { value: "not_interested", label: "Not interested" },
+    { value: "wrong_number", label: "Bounced / Invalid email" },
+  ],
+  visit: [
+    { value: "connected", label: "Met contact" },
+    { value: "interested", label: "Interested" },
+    { value: "callback", label: "Follow-up visit needed" },
+    { value: "no_answer", label: "Contact unavailable" },
+    { value: "not_interested", label: "Not interested" },
+  ],
+  meeting: [
+    { value: "connected", label: "Completed" },
+    { value: "interested", label: "Interested" },
+    { value: "callback", label: "Reschedule / Follow-up" },
+    { value: "no_answer", label: "No-show" },
+    { value: "not_interested", label: "Not interested" },
+  ],
+};
+
+export function formatOutcomeLabel(
+  kind: ActivityKind,
+  outcome: string | null | undefined,
+): string {
+  if (!outcome) return "";
+  if (kind !== "note") {
+    const match = OUTCOMES_BY_KIND[kind].find((item) => item.value === outcome);
+    if (match) return match.label;
+  }
+  return outcome.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}
+
+/** Activity kinds that meaningfully have a duration in minutes. */
+export function kindSupportsDuration(kind: ActivityKind): boolean {
+  return kind === "call" || kind === "visit" || kind === "meeting";
+}
+
 /* -------------------------------------------------------------------------- */
 /* Stage                                                                      */
 /* -------------------------------------------------------------------------- */
@@ -199,10 +256,35 @@ export const ActivityCreateSchema = z
     notes: z.string().nullable().optional(),
     duration_minutes: z.number().int().nonnegative().nullable().optional(),
     occurred_at: PhTimestampSchema.optional(),
+    next_follow_up_at: PhTimestampSchema.nullable().optional(),
   })
-  .refine((v) => v.kind === "note" || Boolean(v.outcome), {
-    message: "Pick an outcome for anything other than a note",
-    path: ["outcome"],
+  .superRefine((v, ctx) => {
+    if (v.kind === "note") {
+      if (!v.notes || !v.notes.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Enter note details",
+          path: ["notes"],
+        });
+      }
+      return;
+    }
+    if (!v.outcome) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Select an outcome",
+        path: ["outcome"],
+      });
+      return;
+    }
+    const allowed = OUTCOMES_BY_KIND[v.kind].some((o) => o.value === v.outcome);
+    if (!allowed) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Outcome is not valid for this activity type",
+        path: ["outcome"],
+      });
+    }
   });
 
 export type Stage = z.infer<typeof StageSchema>;

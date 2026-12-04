@@ -41,6 +41,7 @@ export const PerUserReportSchema = z.object({
     period: ReportPeriodSchema,
     start: z.string(),
     end: z.string(),
+    me_agent_id: z.number().int().nullable().optional(),
     rows: z.array(AgentReportRowSchema),
 });
 export type PerUserReport = z.infer<typeof PerUserReportSchema>;

@@ -9,13 +9,14 @@
 import { decodeJwtPayload } from "@/lib/auth-utils";
 import { dFetch } from "../utils/directus";
 import { isTerminalStage } from "../types/pipeline.schema";
-import type { LeadAgent, LeadView, Stage } from "../types/pipeline.schema";
+import type { LeadAgent, LeadTagView, LeadView, Stage } from "../types/pipeline.schema";
 
 export interface PoolLead extends LeadView {
   claimed_by_me: boolean;
   claimant_count: number;
   pending_target_stage_name?: string | null;
   is_cold: boolean;
+  tags: LeadTagView[];
 }
 
 export interface PoolResult {
@@ -155,6 +156,7 @@ export interface PoolFilters {
   search?: string;
   stageId?: number;
   productId?: number;
+  tagId?: number;
   sort?: PoolSort;
   includeClosed?: boolean;
   includeCold?: boolean;
@@ -180,6 +182,18 @@ export async function listPool(args: PoolFilters): Promise<PoolResult> {
   const cutoff = coldCutoffPht();
   const clauses: Record<string, unknown>[] = [{ stage_id: { _in: effectiveStages } }];
   if (args.productId !== undefined) clauses.push({ product_id: { _eq: args.productId } });
+  if (args.tagId !== undefined) {
+    const tagLinkFilter = encodeURIComponent(JSON.stringify({ tag_id: { _eq: args.tagId } }));
+    const tagRows = checked<{ data: Array<{ lead_id: number }> }>(
+      await dFetch(`/items/telemarketing_lead_tag?filter=${tagLinkFilter}&limit=-1&fields=lead_id`),
+      "load tagged leads",
+    ).data;
+    const taggedIds = [...new Set((tagRows ?? []).map((r) => r.lead_id))];
+    if (taggedIds.length === 0) {
+      return { items: [], meta: { total: 0, page, limit } };
+    }
+    clauses.push({ lead_id: { _in: taggedIds } });
+  }
   if (!args.includeCold) {
     clauses.push({
       _or: [
@@ -224,6 +238,38 @@ export async function listPool(args: PoolFilters): Promise<PoolResult> {
     : [];
   const active = claimRows.filter((row) => row.released_at == null);
   const pendingStageNames = await resolvePendingStageNames(leads);
+  const tagsByLeadId = new Map<number, LeadTagView[]>();
+  if (leads.length > 0) {
+    const linkFilter = encodeURIComponent(
+      JSON.stringify({ lead_id: { _in: leads.map((l) => l.lead_id) } }),
+    );
+    const links = checked<{ data: Array<{ lead_id: number; tag_id: number }> }>(
+      await dFetch(
+        `/items/telemarketing_lead_tag?filter=${linkFilter}&limit=-1&fields=lead_id,tag_id`,
+      ),
+      "load lead tags",
+    ).data;
+    const distinctTagIds = [
+      ...new Set((links ?? []).map((l) => l.tag_id).filter((id) => Number.isInteger(id))),
+    ];
+    if (distinctTagIds.length > 0) {
+      const tagFilter = encodeURIComponent(JSON.stringify({ tag_id: { _in: distinctTagIds } }));
+      const tagRows = checked<{ data: LeadTagView[] }>(
+        await dFetch(
+          `/items/telemarketing_tag?filter=${tagFilter}&limit=-1&fields=tag_id,tag_name,color`,
+        ),
+        "load tags",
+      ).data;
+      const tagById = new Map((tagRows ?? []).map((t) => [t.tag_id, t]));
+      for (const link of links ?? []) {
+        const tag = tagById.get(link.tag_id);
+        if (!tag) continue;
+        const bucket = tagsByLeadId.get(link.lead_id) ?? [];
+        if (!bucket.some((t) => t.tag_id === tag.tag_id)) bucket.push(tag);
+        tagsByLeadId.set(link.lead_id, bucket);
+      }
+    }
+  }
   const items: PoolLead[] = leads.map((lead) => {
     const claimants = active.filter((row) => row.lead_id === lead.lead_id);
     return {
@@ -235,6 +281,7 @@ export async function listPool(args: PoolFilters): Promise<PoolResult> {
           ? (pendingStageNames.get(lead.pending_verification_id) ?? null)
           : null,
       is_cold: isLeadCold(lead, cutoff),
+      tags: tagsByLeadId.get(lead.lead_id) ?? [],
     };
   });
   if (args.sort === "claimants" || args.sort === "-claimants") {

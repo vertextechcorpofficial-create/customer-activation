@@ -8,6 +8,18 @@ import {
     type ProspectCreateOutcome,
 } from "../providers/prospect-provider";
 
+const TABLE_LABELS: Record<string, string> = {
+    telemarketing_prospect: "Prospects",
+    telemarketing_lead: "Telemarketing Pipeline",
+    customer: "Customer Directory",
+    company_list: "Company Directory",
+    dealer_list: "Dealer Directory",
+};
+
+function humanizeTable(table: string): string {
+    return TABLE_LABELS[table] ?? table.replace(/_/g, " ");
+}
+
 function toMessage(error: unknown): string {
     return error instanceof Error ? error.message : "Something went wrong";
 }
@@ -24,14 +36,19 @@ export function useProspectCreate() {
         try {
             const outcome = await apiCreate(input);
             if (outcome.duplicate) {
+                const source = outcome.matched.table ? humanizeTable(outcome.matched.table) : "";
                 toast.error("Possible duplicate", {
                     description: outcome.matched.label
-                        ? `Matches ${outcome.matched.label} (${outcome.matched.table})`
+                        ? `Matches ${outcome.matched.label}${source ? ` in ${source}` : ""}`
                         : "This contact already exists",
                 });
                 return outcome;
             }
-            toast.success(`Prospect ${outcome.prospect.prospect_code} saved`);
+            toast.success(
+                outcome.prospect.lead_code
+                    ? `Lead ${outcome.prospect.lead_code} added to Pipeline`
+                    : `Prospect ${outcome.prospect.prospect_code} saved`,
+            );
             return outcome;
         } catch (err) {
             toast.error("Failed to save prospect", { description: toMessage(err) });

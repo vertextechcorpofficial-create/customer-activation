@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { COOKIE_NAME } from "@/lib/auth-utils";
+import { COOKIE_NAME, decodeJwtPayload } from "@/lib/auth-utils";
 import { ReportPeriodSchema } from "@/modules/customer-activation/telemarketing/telemarketing-agent-report/types/report.schema";
 import { listPerUserReport } from "@/modules/customer-activation/telemarketing/telemarketing-agent-report/services/per-user-service";
 
@@ -34,7 +34,15 @@ export async function GET(req: NextRequest) {
     }
 
     try {
-        const data = await listPerUserReport({ period: parsed.data });
+        const jwt = decodeJwtPayload(token);
+        const sub = jwt?.sub;
+        const userId =
+            typeof sub === "number"
+                ? sub
+                : typeof sub === "string" && /^\d+$/.test(sub)
+                  ? Number(sub)
+                  : null;
+        const data = await listPerUserReport({ period: parsed.data, userId });
         return NextResponse.json({ success: true, data });
     } catch (e) {
         console.error("[telemarketing/telemarketing-agent-report GET]", e);
