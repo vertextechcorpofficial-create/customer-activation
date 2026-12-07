@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, Redo2, Save, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, Eye, Loader2, Redo2, Save, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -15,19 +15,27 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { CAMPAIGN_CANVAS, campaignDocSchema, clampCanvasHeight } from "./schema";
+import { CAMPAIGN_CANVAS, CAMPAIGN_MAX_BYTES, campaignByteLength, campaignDocSchema, clampCanvasHeight } from "./schema";
 import { clampCampaignZoom, createCampaignDocStore, CAMPAIGN_ZOOM_MAX, CAMPAIGN_ZOOM_MIN, CAMPAIGN_ZOOM_STEP } from "./store";
+import { CampaignCardNode } from "./CampaignCardNode";
 import { CampaignStageCanvas } from "./CampaignStageCanvas";
 import { blankCampaignDoc, parseCampaignContentJson } from "./campaignSample";
 import { CampaignPalette, CAMPAIGN_PALETTE_MIME, insertPaletteNode } from "./CampaignPalette";
 import type { CampaignPaletteDnD } from "./CampaignPalette";
 import { CampaignLayersPanel } from "./CampaignLayersPanel";
 import { CampaignPropertyPanel } from "./CampaignPropertyPanel";
+import { processCampaignImageFile } from "./image-utils";
 import {
     ContentSaveError,
     getCampaign,
@@ -91,10 +99,12 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
     const [savedVersion, setSavedVersion] = useState<number | null>(null);
     const [saving, setSaving] = useState(false);
     const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
     const [inspectorTab, setInspectorTab] = useState<CampaignInspectorTab>("props");
     const [mobileTab, setMobileTab] = useState<CampaignMobileTab>("canvas");
 
     const nodes = store((state) => state.nodes);
+    const pages = store((state) => state.pages);
     const version = store((state) => state.version);
     const zoom = store((state) => state.viewport.zoom);
     const setViewport = store((state) => state.setViewport);
@@ -172,6 +182,20 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
         .filter((node) => node.type === "image" && (typeof node.props.alt !== "string" || node.props.alt.trim() === ""))
         .map((node) => node.id);
 
+    const payloadBytes = useMemo(
+        () =>
+            campaignByteLength({
+                version: 2,
+                canvas: { width: CAMPAIGN_CANVAS.width, height: canvasHeight },
+                pages,
+                nodes,
+            }),
+        [canvasHeight, pages, nodes],
+    );
+    const payloadPct = Math.round((payloadBytes / CAMPAIGN_MAX_BYTES) * 100);
+    const payloadOver = payloadBytes > CAMPAIGN_MAX_BYTES;
+    const payloadWarn = !payloadOver && payloadPct >= 80;
+
     const handleSave = useCallback(async (): Promise<void> => {
         const state = store.getState();
         const doc = {
@@ -223,16 +247,6 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
 
     const handleDrop = useCallback(
         (event: React.DragEvent<HTMLDivElement>): void => {
-            const raw = event.dataTransfer.getData(CAMPAIGN_PALETTE_MIME);
-            if (!raw) return;
-            event.preventDefault();
-            let payload: CampaignPaletteDnD;
-            try {
-                payload = JSON.parse(raw) as CampaignPaletteDnD;
-            } catch {
-                return;
-            }
-            if (!payload || typeof payload.kind !== "string") return;
             const state = store.getState();
             const currentZoom = state.viewport.zoom || 1;
             const host = event.currentTarget;
@@ -252,7 +266,67 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                 };
                 break;
             }
-            insertPaletteNode(store, payload, at, dropPageId);
+
+            const raw = event.dataTransfer.getData(CAMPAIGN_PALETTE_MIME);
+            if (raw) {
+                event.preventDefault();
+                let payload: CampaignPaletteDnD;
+                try {
+                    payload = JSON.parse(raw) as CampaignPaletteDnD;
+                } catch {
+                    return;
+                }
+                if (!payload || typeof payload.kind !== "string") return;
+                insertPaletteNode(store, payload, at, dropPageId);
+                return;
+            }
+
+            const file = event.dataTransfer.files?.[0];
+            if (!file || !file.type.startsWith("image/")) return;
+            event.preventDefault();
+            void processCampaignImageFile(file)
+                .then((processed) => {
+                    const current = store.getState();
+                    const page = current.pages[0];
+                    if (!page) return;
+                    const maxW = 420;
+                    const scale = Math.min(1, maxW / Math.max(1, processed.width));
+                    const w = Math.max(60, Math.round(processed.width * scale));
+                    const h = Math.max(40, Math.round(processed.height * scale));
+                    const x = Math.max(0, Math.min(CAMPAIGN_CANVAS.width - w, Math.round(at ? at.x : 48)));
+                    const y = Math.max(0, Math.min(current.canvasHeight - h, Math.round(at ? at.y : 48)));
+                    const id = `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+                    current.addNode(
+                        {
+                            id,
+                            parentId: "stage",
+                            type: "image",
+                            x,
+                            y,
+                            w,
+                            h,
+                            rotation: 0,
+                            z: 0,
+                            opacity: 1,
+                            props: {
+                                src: processed.dataUrl,
+                                alt: processed.alt,
+                                fit: "cover",
+                                radius: 12,
+                                mask: "none",
+                                opacity: 1,
+                            },
+                        },
+                        page.id,
+                    );
+                    current.selectNodes([id]);
+                    if (processed.compressed) {
+                        toast.success("Image optimized and added to canvas.");
+                    }
+                })
+                .catch((err) => {
+                    toast.error(err instanceof Error ? err.message : "Could not add dropped image.");
+                });
         },
         [store],
     );
@@ -431,6 +505,18 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                         </Button>
                     </div>
                     <Button
+                        aria-label="Preview campaign page"
+                        title="Preview visitor view"
+                        className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                        onClick={() => setPreviewOpen(true)}
+                    >
+                        <Eye className="size-3.5" aria-hidden />
+                        <span className="hidden sm:inline">Preview</span>
+                    </Button>
+                    <Button
                         aria-label="Save campaign canvas"
                         title="Save (Ctrl+S)"
                         className="h-8 shrink-0 gap-1.5 px-3 text-xs"
@@ -455,6 +541,19 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                     <Label className="text-xs font-medium text-muted-foreground" htmlFor="campaign-canvas-snap">Snapping</Label>
                     <Switch checked={snapEnabled} id="campaign-canvas-snap" size="sm" onCheckedChange={setSnapEnabled} />
                 </div>
+                <span
+                    className={cn(
+                        "ml-auto rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums",
+                        payloadOver
+                            ? "border-destructive/40 bg-destructive/10 text-destructive"
+                            : payloadWarn
+                              ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                              : "border-border/60 bg-muted/40 text-muted-foreground",
+                    )}
+                    title="Serialized JSON payload size vs. Directus 1 MB limit"
+                >
+                    {Math.max(1, Math.round(payloadBytes / 1024))} KB / {Math.round(CAMPAIGN_MAX_BYTES / 1024)} KB
+                </span>
                 {altMissingIds.length > 0 ? (
                     <p className="text-[11px] font-medium text-destructive" role="alert">
                         {altMissingIds.length} image{altMissingIds.length === 1 ? "" : "s"} missing alt text — saving is blocked.
@@ -472,11 +571,11 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                 ) : null}
             </div>
             <div className="flex min-h-0 flex-1 overflow-hidden">
-                <div className="hidden shrink-0 md:block">
+                <div className="hidden shrink-0 lg:block">
                     <CampaignPalette store={store} />
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                    <div aria-label="Editor view" className="flex shrink-0 items-center gap-1 border-b bg-card p-2 md:hidden" role="tablist">
+                    <div aria-label="Editor view" className="flex shrink-0 items-center gap-1 border-b bg-card p-2 lg:hidden" role="tablist">
                         {([
                             { value: "components", label: "Components" },
                             { value: "canvas", label: "Canvas" },
@@ -485,13 +584,13 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                             <Button aria-selected={mobileTab === tab.value} role="tab" className={cn("flex-1")} key={tab.value} size="sm" variant={mobileTab === tab.value ? "secondary" : "ghost"} onClick={() => setMobileTab(tab.value)}>{tab.label}</Button>
                         ))}
                     </div>
-                    <div className={mobileTab === "components" ? "min-h-0 flex-1 overflow-y-auto md:hidden" : "hidden"}>
+                    <div className={mobileTab === "components" ? "min-h-0 flex-1 overflow-y-auto lg:hidden" : "hidden"}>
                         <CampaignPalette store={store} />
                     </div>
-                    <div className={mobileTab === "inspector" ? "flex min-h-0 flex-1 flex-col overflow-hidden md:hidden" : "hidden"}>
+                    <div className={mobileTab === "inspector" ? "flex min-h-0 flex-1 flex-col overflow-hidden lg:hidden" : "hidden"}>
                         {inspector}
                     </div>
-                    <div className={mobileTab === "canvas" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden min-h-0 flex-1 flex-col overflow-hidden md:flex"}>
+                    <div className={mobileTab === "canvas" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden min-h-0 flex-1 flex-col overflow-hidden lg:flex"}>
                         {workspace}
                     </div>
                 </div>
@@ -499,6 +598,31 @@ export function CampaignEditor({ campaignId }: { readonly campaignId: number }) 
                     {inspector}
                 </div>
             </div>
+
+            <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+                <DialogContent className="flex max-h-[92dvh] max-w-[880px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[880px]">
+                    <DialogHeader className="shrink-0 border-b px-5 py-3.5">
+                        <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+                            <span>Preview — {campaignTitle || "Campaign"}</span>
+                            <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                                {CAMPAIGN_CANVAS.width} × {canvasHeight}px
+                            </span>
+                        </DialogTitle>
+                    </DialogHeader>
+                    <div className="flex-1 overflow-auto bg-muted/50 p-6">
+                        <div
+                            className="relative mx-auto overflow-hidden rounded-xl border bg-white text-black shadow-lg"
+                            style={{ width: CAMPAIGN_CANVAS.width, height: canvasHeight }}
+                        >
+                            {(pages[0]?.rootIds ?? []).map((id) => {
+                                const node = nodes[id];
+                                if (!node) return null;
+                                return <CampaignCardNode key={id} node={node} />;
+                            })}
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
 
             <AlertDialog open={confirmLeaveOpen} onOpenChange={setConfirmLeaveOpen}>
                 <AlertDialogContent size="sm" className="w-[95vw] rounded-2xl">

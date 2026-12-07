@@ -1,8 +1,9 @@
 "use client";
 
+import { Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CampaignNode } from "./schema";
-import { CampaignNodeBody, campaignNodeText } from "./CampaignCardNode";
+import { CampaignNodeBody, campaignNodeText, campaignTextStyle } from "./CampaignCardNode";
 import { CampaignInlineEditor } from "./CampaignInlineEditor";
 import type { CampaignDocStore } from "./store";
 
@@ -84,6 +85,7 @@ export function CampaignNodeView({ node, store }: CampaignNodeViewProps) {
                         initialText={campaignNodeText(node)}
                         key={node.id}
                         nodeId={node.id}
+                        textStyle={campaignTextStyle(node.props)}
                         onBeginGesture={beginGesture}
                         onCommit={(text) => {
                             const current = store.getState().nodes[node.id];
@@ -112,7 +114,11 @@ export function CampaignNodeView({ node, store }: CampaignNodeViewProps) {
             aria-label={`${node.type} block: ${label}`}
             className={cn(
                 "campaign-block absolute overflow-hidden transition-shadow duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                selected ? "ring-2 ring-primary" : "hover:ring-1 hover:ring-primary/50",
+                selected
+                    ? node.locked
+                        ? "ring-2 ring-amber-500/80 ring-offset-1 ring-offset-white"
+                        : "ring-2 ring-primary"
+                    : "hover:ring-1 hover:ring-primary/50",
             )}
             data-campaign-node={node.id}
             role="button"
@@ -147,6 +153,14 @@ export function CampaignNodeView({ node, store }: CampaignNodeViewProps) {
                     <CampaignNodeBody node={node} />
                 </div>
             )}
+            {node.locked && selected ? (
+                <span
+                    aria-label="Locked"
+                    className="pointer-events-none absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded-md bg-amber-500 text-white shadow-xs"
+                >
+                    <Lock className="size-3" aria-hidden="true" />
+                </span>
+            ) : null}
         </div>
     );
 }

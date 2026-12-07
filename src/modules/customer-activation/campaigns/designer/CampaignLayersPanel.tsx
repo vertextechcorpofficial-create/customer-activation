@@ -55,7 +55,7 @@ export function CampaignLayersPanel({ store }: { readonly store: CampaignDocStor
 
     const query = filter.trim().toLowerCase();
     const visible = query === "" ? rows : rows.filter((node) => campaignLayerLabel(node).toLowerCase().includes(query) || node.type.includes(query));
-    const selectedId = selection[0] ?? null;
+    const selectedSet = new Set(selection);
     const dragEnabled = query === "";
 
     const moveKeyboard = (id: string, direction: "up" | "down"): void => {
@@ -118,7 +118,7 @@ export function CampaignLayersPanel({ store }: { readonly store: CampaignDocStor
                     <ul className="flex flex-col gap-0.5">
                         {visible.map((node) => {
                             const Icon = campaignLayerIcon(node);
-                            const isSelected = node.id === selectedId;
+                            const isSelected = selectedSet.has(node.id);
                             const isLocked = node.locked === true;
                             const isDragging = draggedId === node.id;
                             const isDropTarget = dropTargetId === node.id && draggedId !== null && draggedId !== node.id;
@@ -140,7 +140,30 @@ export function CampaignLayersPanel({ store }: { readonly store: CampaignDocStor
                                         role="button"
                                         tabIndex={0}
                                         title={dragEnabled ? "Drag to reorder, or press Alt plus arrow keys to move" : "Press Alt plus arrow keys to move"}
-                                        onClick={() => selectNodes([node.id])}
+                                        onClick={(event) => {
+                                            if (event.shiftKey && selection.length > 0) {
+                                                const anchorId = selection[selection.length - 1];
+                                                const anchorIdx = visible.findIndex((item) => item.id === anchorId);
+                                                const targetIdx = visible.findIndex((item) => item.id === node.id);
+                                                if (anchorIdx >= 0 && targetIdx >= 0) {
+                                                    const [start, end] = anchorIdx < targetIdx ? [anchorIdx, targetIdx] : [targetIdx, anchorIdx];
+                                                    const rangeIds = visible.slice(start, end + 1).filter((item) => !item.locked).map((item) => item.id);
+                                                    selectNodes(rangeIds.length > 0 ? rangeIds : [node.id]);
+                                                    return;
+                                                }
+                                            }
+                                            if (event.ctrlKey || event.metaKey) {
+                                                if (selectedSet.has(node.id)) {
+                                                    selectNodes(selection.filter((id) => id !== node.id));
+                                                } else if (!node.locked) {
+                                                    selectNodes([...selection.filter((id) => !nodes[id]?.locked), node.id]);
+                                                } else {
+                                                    selectNodes([node.id]);
+                                                }
+                                                return;
+                                            }
+                                            selectNodes([node.id]);
+                                        }}
                                         onDragEnd={clearDrag}
                                         onDragLeave={() => {
                                             if (dropTargetId === node.id) setDropTargetId(null);

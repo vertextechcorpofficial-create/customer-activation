@@ -36,6 +36,26 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
     const moveableRef = useRef<Moveable>(null);
     const resizeStartRef = useRef<{ readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null>(null);
     const [snap, setSnap] = useState<CampaignSnapOverlay | null>(null);
+    const [shiftHeld, setShiftHeld] = useState(false);
+    const [rotateBadge, setRotateBadge] = useState<{ readonly deg: number; readonly x: number; readonly y: number } | null>(null);
+
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Shift") setShiftHeld(true);
+        };
+        const onKeyUp = (e: KeyboardEvent) => {
+            if (e.key === "Shift") setShiftHeld(false);
+        };
+        const onBlur = () => setShiftHeld(false);
+        window.addEventListener("keydown", onKeyDown);
+        window.addEventListener("keyup", onKeyUp);
+        window.addEventListener("blur", onBlur);
+        return () => {
+            window.removeEventListener("keydown", onKeyDown);
+            window.removeEventListener("keyup", onKeyUp);
+            window.removeEventListener("blur", onBlur);
+        };
+    }, []);
 
     const targetX = store((state) => (targetId ? state.nodes[targetId]?.x : undefined));
     const targetY = store((state) => (targetId ? state.nodes[targetId]?.y : undefined));
@@ -67,7 +87,7 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
             moveableRef.current?.updateRect();
         });
         return () => cancelAnimationFrame(frame);
-    }, [targetId, targetX, targetY, targetW, targetH, targetRotation, selectionKey, isGroup]);
+    }, [targetId, targetX, targetY, targetW, targetH, targetRotation, selectionKey, isGroup, canvasHeight, zoom]);
 
     const snapFor = (ids: readonly string[], primaryId: string, rawDx: number, rawDy: number) => {
         const state = store.getState();
@@ -120,16 +140,22 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                 onDragEnd={(event) => {
                     const eventSelected = (event as unknown as { selected?: readonly HTMLElement[] }).selected;
                     const elements = eventSelected ?? selectoRef.current?.getSelectedTargets() ?? [];
-                    const ids = elements
+                    const allIds = elements
                         .map((element) => element.dataset?.campaignNode)
-                        .filter((id): id is string => Boolean(id))
-                        .filter((id) => !store.getState().nodes[id]?.locked);
+                        .filter((id): id is string => Boolean(id));
+                    // Single-clicking a locked node selects it so the user can see its lock state & unlock it;
+                    // multi-select marquees still exclude locked nodes.
+                    const ids =
+                        allIds.length === 1
+                            ? allIds
+                            : allIds.filter((id) => !store.getState().nodes[id]?.locked);
                     if (ids.length === 0 && !event.inputEvent.shiftKey) return;
                     const current = store.getState().selection;
                     selectNodes(event.inputEvent.shiftKey ? Array.from(new Set([...current, ...ids])) : ids);
                 }}
                 onSelect={(event) => {
                     const selected = (event as unknown as { selected?: readonly HTMLElement[] }).selected ?? [];
+                    if (selected.length <= 1) return;
                     const unlocked = selected.filter((element) => !store.getState().nodes[element.dataset?.campaignNode ?? ""]?.locked);
                     if (unlocked.length === selected.length) return;
                     selectoRef.current?.setSelectedTargets(unlocked);
@@ -140,7 +166,7 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                 onSelectEnd={(event) => {
                     const selected = (event as unknown as { selected?: readonly HTMLElement[] }).selected ?? selectoRef.current?.getSelectedTargets() ?? [];
                     const current = store.getState().selection;
-                    if (current.some((id) => store.getState().nodes[id]?.locked)) {
+                    if (current.length > 1 && current.some((id) => store.getState().nodes[id]?.locked)) {
                         selectNodes(current.filter((id) => !store.getState().nodes[id]?.locked));
                         return;
                     }
@@ -206,6 +232,7 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                     container={stageEl}
                     draggable={allowMove}
                     flushSync={flushSync}
+                    keepRatio={shiftHeld}
                     onDrag={(event) => {
                         const current = store.getState();
                         const primary = current.nodes[targetId];
@@ -255,6 +282,7 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                         const dirY = direction[1] === undefined ? 0 : direction[1] < 0 ? -1 : direction[1] > 0 ? 1 : 0;
                         let proposed: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
                         if (
+                            !shiftHeld &&
                             Array.isArray(rawDist) &&
                             typeof rawDist[0] === "number" &&
                             Number.isFinite(rawDist[0]) &&
@@ -273,36 +301,18 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                             const fallbackW = Math.max(1, Math.round(event.width));
                             const fallbackH = Math.max(1, Math.round(event.height));
                             proposed = {
-                                x:
-                                    typeof event.drag?.left === "number"
-                                        ? Math.round(event.drag.left)
-                                        : start.x,
-                                y:
-                                    typeof event.drag?.top === "number"
-                                        ? Math.round(event.drag.top)
-                                        : start.y,
+                                x: dirX < 0 ? start.x + start.w - fallbackW : start.x,
+                                y: dirY < 0 ? start.y + start.h - fallbackH : start.y,
                                 w: fallbackW,
                                 h: fallbackH,
                             };
                         }
                         const snapped = snapResizeFor(targetId, proposed, direction);
+                        event.target.style.left = `${snapped.x}px`;
+                        event.target.style.top = `${snapped.y}px`;
                         event.target.style.width = `${snapped.w}px`;
                         event.target.style.height = `${snapped.h}px`;
-                        if (event.drag) {
-                            const shiftX = snapped.x - start.x;
-                            const shiftY = snapped.y - start.y;
-                            if (node.rotation === 0) {
-                                if (shiftX === 0 && shiftY === 0) {
-                                    event.target.style.transform = event.drag.transform;
-                                } else {
-                                    event.target.style.transform = `translate(${shiftX}px, ${shiftY}px)`;
-                                }
-                            } else if (shiftX === 0 && shiftY === 0) {
-                                event.target.style.transform = event.drag.transform;
-                            } else {
-                                event.target.style.transform = `translate(${shiftX}px, ${shiftY}px) rotate(${node.rotation}deg)`;
-                            }
-                        }
+                        event.target.style.transform = `rotate(${node.rotation}deg)`;
                         setSnap(snapped.overlay);
                     }}
                     onResizeEnd={(event) => {
@@ -312,6 +322,10 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                         const start = resizeStartRef.current ?? node ?? null;
                         resizeStartRef.current = null;
                         setSnap(null);
+                        let finalX = node?.x ?? 0;
+                        let finalY = node?.y ?? 0;
+                        let finalW = node?.w ?? 1;
+                        let finalH = node?.h ?? 1;
                         if (node && start && last && typeof last.width === "number") {
                             const lastDirection: readonly number[] | null = Array.isArray(last.direction)
                                 ? last.direction
@@ -325,6 +339,7 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                             };
                             let direction: readonly number[];
                             if (
+                                !shiftHeld &&
                                 Array.isArray(lastDist) &&
                                 typeof lastDist[0] === "number" &&
                                 Number.isFinite(lastDist[0]) &&
@@ -366,21 +381,34 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                                     1,
                                     Math.round(typeof last.height === "number" ? last.height : node.h),
                                 );
+                                direction =
+                                    lastDirection ??
+                                    inferResizeDirection(start, {
+                                        x:
+                                            typeof last.drag?.left === "number"
+                                                ? Math.round(last.drag.left)
+                                                : start.x,
+                                        y:
+                                            typeof last.drag?.top === "number"
+                                                ? Math.round(last.drag.top)
+                                                : start.y,
+                                        w: fallbackW,
+                                        h: fallbackH,
+                                    });
+                                const dirX = direction[0] === undefined ? 0 : direction[0] < 0 ? -1 : direction[0] > 0 ? 1 : 0;
+                                const dirY = direction[1] === undefined ? 0 : direction[1] < 0 ? -1 : direction[1] > 0 ? 1 : 0;
                                 proposed = {
-                                    x:
-                                        typeof last.drag?.left === "number"
-                                            ? Math.round(last.drag.left)
-                                            : node.x,
-                                    y:
-                                        typeof last.drag?.top === "number"
-                                            ? Math.round(last.drag.top)
-                                            : node.y,
+                                    x: dirX < 0 ? start.x + start.w - fallbackW : start.x,
+                                    y: dirY < 0 ? start.y + start.h - fallbackH : start.y,
                                     w: fallbackW,
                                     h: fallbackH,
                                 };
-                                direction = lastDirection ?? inferResizeDirection(node, proposed);
                             }
                             const snapped = snapResizeFor(targetId, proposed, direction);
+                            finalX = snapped.x;
+                            finalY = snapped.y;
+                            finalW = snapped.w;
+                            finalH = snapped.h;
                             if (snapped.x !== node.x || snapped.y !== node.y) {
                                 current.moveNode(targetId, snapped.x, snapped.y);
                             }
@@ -388,7 +416,19 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                                 current.resizeNode(targetId, snapped.w, snapped.h);
                             }
                         }
+                        // Always re-sync imperative DOM styles to the committed store state so
+                        // stale translate/size values never linger after resize.
+                        if (node && event.target instanceof HTMLElement) {
+                            event.target.style.left = `${finalX}px`;
+                            event.target.style.top = `${finalY}px`;
+                            event.target.style.width = `${finalW}px`;
+                            event.target.style.height = `${finalH}px`;
+                            event.target.style.transform = `rotate(${node.rotation}deg)`;
+                        }
                         endGesture();
+                        requestAnimationFrame(() => {
+                            moveableRef.current?.updateRect();
+                        });
                     }}
                     onResizeStart={() => {
                         const node = store.getState().nodes[targetId];
@@ -397,8 +437,19 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                             : null;
                         beginGesture();
                     }}
-                    onRotate={(event) => store.getState().rotateNode(targetId, Math.round(event.rotation))}
-                    onRotateEnd={() => endGesture()}
+                    onRotate={(event) => {
+                        const rawDeg = Math.round(event.rotation);
+                        const deg = shiftHeld ? Math.round(rawDeg / 15) * 15 : rawDeg;
+                        store.getState().rotateNode(targetId, deg);
+                        const n = store.getState().nodes[targetId];
+                        if (n) {
+                            setRotateBadge({ deg, x: n.x + n.w / 2, y: Math.max(8, n.y - 28) });
+                        }
+                    }}
+                    onRotateEnd={() => {
+                        setRotateBadge(null);
+                        endGesture();
+                    }}
                     onRotateStart={() => beginGesture()}
                     origin={false}
                     ref={moveableRef}
@@ -410,6 +461,15 @@ export function CampaignMoveable({ store, stageEl, targetId, editing, pageId, pa
                 />
             ) : null}
             <CampaignSnapGuidesOverlay xLines={snap?.xLines ?? []} yLines={snap?.yLines ?? []} />
+            {rotateBadge ? (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute z-50 -translate-x-1/2 rounded-md bg-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums text-background shadow"
+                    style={{ left: rotateBadge.x, top: rotateBadge.y }}
+                >
+                    {rotateBadge.deg}°
+                </div>
+            ) : null}
         </>
     );
 }

@@ -168,13 +168,13 @@ export function createCampaignDocStore() {
                 const pages = state.pages.map((page) =>
                     page.id === target.id ? { ...page, rootIds: [...page.rootIds, id] } : page,
                 );
-                const pre = snapshotHistory(state);
+                const pre = state.gestureActive ? null : snapshotHistory(state);
                 set((current) => ({
                     nodes: { ...current.nodes, [id]: node },
                     pages,
                     version: current.version + 1,
                 }));
-                pushPre(pre);
+                if (pre) pushPre(pre);
                 return id;
             },
 
@@ -213,13 +213,13 @@ export function createCampaignDocStore() {
 
             setOpacity: (id, opacity) => {
                 const node = get().nodes[id];
-                if (!node || !Number.isFinite(opacity)) return;
+                if (!node || node.locked || !Number.isFinite(opacity)) return;
                 mutate({ nodes: { ...get().nodes, [id]: { ...node, opacity } } });
             },
 
             updateProps: (id, patch) => {
                 const node = get().nodes[id];
-                if (!node) return;
+                if (!node || node.locked) return;
                 mutate({
                     nodes: {
                         ...get().nodes,
@@ -245,14 +245,14 @@ export function createCampaignDocStore() {
                 for (const page of pages) {
                     renumbered = renumberPageZ(renumbered, page.rootIds);
                 }
-                const pre = snapshotHistory(state);
+                const pre = state.gestureActive ? null : snapshotHistory(state);
                 set((current) => ({
                     nodes: renumbered,
                     pages,
-                    selection: state.selection.filter((selected) => selected !== id),
+                    selection: current.selection.filter((selected) => selected !== id),
                     version: current.version + 1,
                 }));
-                pushPre(pre);
+                if (pre) pushPre(pre);
             },
 
             setLocked: (id, locked) => {

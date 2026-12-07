@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { Image as ImageIcon } from "lucide-react";
+import { CAMPAIGN_PIXEL_DATA_URL } from "./campaignSample";
 import type { CampaignNode } from "./schema";
 import { isCampaignTextHref } from "./schema";
 
@@ -33,7 +34,7 @@ function alignProp(props: unknown): "left" | "center" | "right" | undefined {
     return value === "left" || value === "center" || value === "right" ? value : undefined;
 }
 
-function campaignTextStyle(props: unknown): CSSProperties {
+export function campaignTextStyle(props: unknown): CSSProperties {
     const style: CSSProperties = {};
     const fontFamily = textProp(props, "fontFamily");
     if (fontFamily !== undefined) style.fontFamily = fontFamily;
@@ -118,15 +119,15 @@ function CampaignImageBody({ node }: { readonly node: CampaignNode }) {
     const src = textProp(node.props, "src") ?? "";
     const alt = typeof propOf(node.props, "alt") === "string" ? (propOf(node.props, "alt") as string) : "";
     const maskStyle = campaignMaskStyle(mask, radius);
-    if (src === "") {
+    if (src === "" || src === CAMPAIGN_PIXEL_DATA_URL) {
         const clipped = "clipPath" in maskStyle;
         return (
             <div
                 className={`flex h-full w-full flex-col items-center justify-center gap-1 overflow-hidden text-muted-foreground${clipped ? " bg-muted/60" : " border-2 border-dashed border-muted-foreground/40 bg-muted/40"}`}
                 style={maskStyle}
             >
-                <ImageIcon aria-hidden="true" className="size-4" />
-                <span className="max-w-full truncate px-1 text-[11px] font-medium">Image</span>
+                <ImageIcon aria-hidden="true" className="size-5" />
+                <span className="max-w-full truncate px-2 text-[11px] font-medium">Upload image</span>
             </div>
         );
     }

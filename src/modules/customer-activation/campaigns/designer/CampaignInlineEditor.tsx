@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 
 export const CAMPAIGN_TEXT_MAX = 5_000;
@@ -11,6 +11,7 @@ interface CampaignInlineEditorProps {
     readonly nodeId: string;
     /** Plain text — the editor stores and renders no HTML. */
     readonly initialText: string;
+    readonly textStyle?: CSSProperties;
     readonly autoFocus?: boolean;
     readonly onCommit: (text: string) => void;
     readonly onBeginGesture: () => void;
@@ -21,6 +22,7 @@ interface CampaignInlineEditorProps {
 export function CampaignInlineEditor({
     nodeId,
     initialText,
+    textStyle,
     autoFocus,
     onCommit,
     onBeginGesture,
@@ -37,7 +39,11 @@ export function CampaignInlineEditor({
     const areaRef = useRef<HTMLTextAreaElement | null>(null);
 
     useEffect(() => {
-        if (autoFocus) areaRef.current?.focus();
+        if (!autoFocus) return;
+        const el = areaRef.current;
+        if (!el) return;
+        el.focus();
+        el.select();
     }, [nodeId, autoFocus]);
 
     const commit = (value: string): void => {
@@ -52,13 +58,18 @@ export function CampaignInlineEditor({
             aria-label="Edit text on canvas"
             aria-multiline="true"
             className={cn(
-                "h-full w-full resize-none overflow-hidden bg-transparent p-1.5 text-sm leading-relaxed text-foreground",
-                "focus:outline-none",
+                "h-full w-full resize-none overflow-hidden bg-transparent p-0 focus:outline-none",
             )}
             maxLength={CAMPAIGN_TEXT_MAX}
             placeholder={CAMPAIGN_EDITOR_PLACEHOLDER}
             ref={areaRef}
             spellCheck={false}
+            style={{
+                color: "#111111",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "break-word",
+                ...textStyle,
+            }}
             value={draft}
             onBlur={() => {
                 commit(draft);

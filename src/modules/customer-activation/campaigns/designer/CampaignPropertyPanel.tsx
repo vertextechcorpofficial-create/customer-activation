@@ -2,24 +2,63 @@
 
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
-import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronUp, Italic, Strikethrough, Underline, X } from "lucide-react";
+import {
+    AlignCenter,
+    AlignCenterHorizontal,
+    AlignCenterVertical,
+    AlignEndHorizontal,
+    AlignEndVertical,
+    AlignHorizontalSpaceAround,
+    AlignLeft,
+    AlignRight,
+    AlignStartHorizontal,
+    AlignStartVertical,
+    AlignVerticalSpaceAround,
+    Bold,
+    ChevronDown,
+    ChevronUp,
+    Italic,
+    LockOpen,
+    Strikethrough,
+    Trash2,
+    Underline,
+    X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import type { CampaignNode } from "./schema";
-import { isCampaignTextHref } from "./schema";
-import type { CampaignDocStore } from "./store";
+import { CAMPAIGN_CANVAS, isCampaignTextHref, type CampaignNode } from "./schema";
+import { activePageOf, type CampaignDocStore } from "./store";
+import { CAMPAIGN_RASTER_MIMES, processCampaignImageFile } from "./image-utils";
 
 const CAMPAIGN_FONT_CHOICES = ["Arial, Helvetica, sans-serif", "Arial Black, Arial, sans-serif", "Georgia, serif", "Times New Roman, serif", "Verdana, Geneva, sans-serif", "Courier New, monospace"];
 
-const CAMPAIGN_RASTER_MIMES = ["image/png", "image/jpeg", "image/webp"];
+const BRAND_SWATCHES = ["#064e3b", "#f59e0b", "#0f172a", "#1e1b4b", "#2563eb", "#10b981", "#ffffff", "#475569"] as const;
 
-const CAMPAIGN_RASTER_PREFIXES = ["data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,"];
-
-const CAMPAIGN_UPLOAD_MAX = 5 * 1024 * 1024;
+function collectPaletteSwatches(nodes: Readonly<Record<string, CampaignNode>>): string[] {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const add = (raw: unknown) => {
+        if (typeof raw !== "string") return;
+        const hex = raw.trim().toLowerCase();
+        if (!/^#[0-9a-f]{6}$/.test(hex) || seen.has(hex)) return;
+        seen.add(hex);
+        list.push(hex);
+    };
+    for (const item of Object.values(nodes)) {
+        if (item.type === "shape") {
+            add(item.props.fill);
+            if (item.props.borderWidth > 0) add(item.props.borderColor);
+        } else if (item.type === "text") {
+            add(item.props.color);
+        }
+    }
+    for (const brand of BRAND_SWATCHES) add(brand);
+    return list.slice(0, 14);
+}
 
 function propString(node: CampaignNode, key: string, fallback = ""): string {
     const value = (node.props as unknown as Record<string, unknown>)[key];
@@ -154,7 +193,19 @@ function TextField({ label, value, span, mono, required, error, onCommit }: { re
     );
 }
 
-function ColorField({ label, value, fallback, onCommit }: { readonly label: string; readonly value: string; readonly fallback: string; readonly onCommit: (next: string) => void }) {
+function ColorField({
+    label,
+    value,
+    fallback,
+    swatches,
+    onCommit,
+}: {
+    readonly label: string;
+    readonly value: string;
+    readonly fallback: string;
+    readonly swatches?: readonly string[];
+    readonly onCommit: (next: string) => void;
+}) {
     const id = useId();
     const swatch = /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
     return (
@@ -170,6 +221,24 @@ function ColorField({ label, value, fallback, onCommit }: { readonly label: stri
                 />
                 <Input className="h-8 text-xs tabular-nums" id={id} spellCheck={false} value={value} onChange={(event) => onCommit(event.target.value)} />
             </div>
+            {swatches && swatches.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    {swatches.map((hex) => (
+                        <button
+                            key={hex}
+                            type="button"
+                            title={hex}
+                            aria-label={`Set ${label.toLowerCase()} to ${hex}`}
+                            onClick={() => onCommit(hex)}
+                            className={cn(
+                                "size-4 rounded-sm border border-border/80 transition-transform hover:scale-110",
+                                value.toLowerCase() === hex.toLowerCase() && "ring-2 ring-primary ring-offset-1 ring-offset-card",
+                            )}
+                            style={{ backgroundColor: hex }}
+                        />
+                    ))}
+                </div>
+            ) : null}
         </div>
     );
 }
@@ -309,31 +378,22 @@ function ImageAssetField({ node, store }: { readonly node: CampaignNode; readonl
                     const file = event.target.files?.[0];
                     event.target.value = "";
                     if (!file) return;
-                    if (!CAMPAIGN_RASTER_MIMES.includes(file.type)) {
-                        setError("Only PNG, JPEG, or WebP images are allowed");
-                        return;
-                    }
-                    if (file.size <= 0 || file.size > CAMPAIGN_UPLOAD_MAX) {
-                        setError("File is empty or larger than 5 MB");
-                        return;
-                    }
                     setUploading(true);
                     setError(null);
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                        setUploading(false);
-                        const url = typeof reader.result === "string" ? reader.result : "";
-                        if (!CAMPAIGN_RASTER_PREFIXES.some((prefix) => url.startsWith(prefix))) {
-                            setError("Only PNG, JPEG, or WebP images are allowed");
-                            return;
-                        }
-                        updateProps(node.id, { src: url });
-                    };
-                    reader.onerror = () => {
-                        setUploading(false);
-                        setError("Image upload failed");
-                    };
-                    reader.readAsDataURL(file);
+                    void processCampaignImageFile(file)
+                        .then((processed) => {
+                            const currentAlt = propString(node, "alt", "").trim();
+                            updateProps(node.id, {
+                                src: processed.dataUrl,
+                                ...(currentAlt === "" && processed.alt !== "" ? { alt: processed.alt } : {}),
+                            });
+                        })
+                        .catch((err) => {
+                            setError(err instanceof Error ? err.message : "Image upload failed");
+                        })
+                        .finally(() => {
+                            setUploading(false);
+                        });
                 }}
             />
             {uploading ? <p aria-live="polite" className="text-[11px] text-muted-foreground">Reading file…</p> : null}
@@ -345,30 +405,146 @@ function ImageAssetField({ node, store }: { readonly node: CampaignNode; readonl
 export function CampaignPropertyPanel({ store }: { readonly store: CampaignDocStore }) {
     const nodes = store((state) => state.nodes);
     const selection = store((state) => state.selection);
+    const canvasHeight = store((state) => state.canvasHeight);
     const updateProps = store((state) => state.updateProps);
     const moveNode = store((state) => state.moveNode);
     const resizeNode = store((state) => state.resizeNode);
     const rotateNode = store((state) => state.rotateNode);
     const setOpacity = store((state) => state.setOpacity);
     const reorderNode = store((state) => state.reorderNode);
+    const reorderNodeTo = store((state) => state.reorderNodeTo);
+    const removeNode = store((state) => state.removeNode);
     const setLocked = store((state) => state.setLocked);
     const beginGesture = store((state) => state.beginGesture);
     const endGesture = store((state) => state.endGesture);
 
     const node = selection.length === 1 && selection[0] !== undefined ? nodes[selection[0]] : undefined;
+    const paletteSwatches = collectPaletteSwatches(nodes);
 
     if (!node) {
+        const multiNodes = selection
+            .map((id) => nodes[id])
+            .filter((n): n is CampaignNode => n !== undefined && !n.locked);
+
+        const alignGroup = (edge: "left" | "centerH" | "right" | "top" | "centerV" | "bottom"): void => {
+            if (multiNodes.length < 2) return;
+            const minX = Math.min(...multiNodes.map((n) => n.x));
+            const maxX = Math.max(...multiNodes.map((n) => n.x + n.w));
+            const minY = Math.min(...multiNodes.map((n) => n.y));
+            const maxY = Math.max(...multiNodes.map((n) => n.y + n.h));
+            const midX = (minX + maxX) / 2;
+            const midY = (minY + maxY) / 2;
+            beginGesture();
+            for (const item of multiNodes) {
+                if (edge === "left") moveNode(item.id, minX, item.y);
+                else if (edge === "centerH") moveNode(item.id, Math.round(midX - item.w / 2), item.y);
+                else if (edge === "right") moveNode(item.id, maxX - item.w, item.y);
+                else if (edge === "top") moveNode(item.id, item.x, minY);
+                else if (edge === "centerV") moveNode(item.id, item.x, Math.round(midY - item.h / 2));
+                else moveNode(item.id, item.x, maxY - item.h);
+            }
+            endGesture();
+        };
+
+        const distributeGroup = (axis: "h" | "v"): void => {
+            if (multiNodes.length < 3) return;
+            const sorted = [...multiNodes].sort((a, b) => (axis === "h" ? a.x - b.x : a.y - b.y));
+            const first = sorted[0];
+            const last = sorted[sorted.length - 1];
+            if (!first || !last) return;
+            const totalSpan = axis === "h" ? last.x + last.w - first.x : last.y + last.h - first.y;
+            const sumSizes = sorted.reduce((acc, item) => acc + (axis === "h" ? item.w : item.h), 0);
+            const gap = (totalSpan - sumSizes) / (sorted.length - 1);
+            let cursor = axis === "h" ? first.x + first.w : first.y + first.h;
+            beginGesture();
+            for (let i = 1; i < sorted.length - 1; i += 1) {
+                const item = sorted[i];
+                if (!item) continue;
+                cursor += gap;
+                if (axis === "h") {
+                    moveNode(item.id, Math.round(cursor), item.y);
+                    cursor += item.w;
+                } else {
+                    moveNode(item.id, item.x, Math.round(cursor));
+                    cursor += item.h;
+                }
+            }
+            endGesture();
+        };
+
         return (
             <aside aria-label="Properties" className="flex min-h-0 w-full flex-1 flex-col bg-card">
-                <div className="flex h-11 shrink-0 items-center border-b px-4">
-                    <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Properties</span>
+                <div className="flex h-11 shrink-0 items-center justify-between border-b px-4">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                        Properties
+                    </span>
+                    {selection.length > 1 ? (
+                        <span className="rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums">
+                            {selection.length} selected
+                        </span>
+                    ) : null}
                 </div>
-                <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-                    <p className="text-xs font-medium">{selection.length > 1 ? `${selection.length} blocks selected` : "No block selected"}</p>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">
-                        {selection.length > 1 ? "Select a single block to edit it here." : "Click a block on the canvas or in Layers to edit it here."}
-                    </p>
-                </div>
+                {selection.length > 1 ? (
+                    <div className="flex flex-col gap-5 p-4">
+                        <Section title="Align selection">
+                            <div className="col-span-2 grid grid-cols-6 gap-1">
+                                <Button aria-label="Align left" title="Align left" size="icon-sm" variant="outline" onClick={() => alignGroup("left")}>
+                                    <AlignStartVertical className="size-3.5" aria-hidden />
+                                </Button>
+                                <Button aria-label="Align horizontal center" title="Align center" size="icon-sm" variant="outline" onClick={() => alignGroup("centerH")}>
+                                    <AlignCenterVertical className="size-3.5" aria-hidden />
+                                </Button>
+                                <Button aria-label="Align right" title="Align right" size="icon-sm" variant="outline" onClick={() => alignGroup("right")}>
+                                    <AlignEndVertical className="size-3.5" aria-hidden />
+                                </Button>
+                                <Button aria-label="Align top" title="Align top" size="icon-sm" variant="outline" onClick={() => alignGroup("top")}>
+                                    <AlignStartHorizontal className="size-3.5" aria-hidden />
+                                </Button>
+                                <Button aria-label="Align vertical middle" title="Align middle" size="icon-sm" variant="outline" onClick={() => alignGroup("centerV")}>
+                                    <AlignCenterHorizontal className="size-3.5" aria-hidden />
+                                </Button>
+                                <Button aria-label="Align bottom" title="Align bottom" size="icon-sm" variant="outline" onClick={() => alignGroup("bottom")}>
+                                    <AlignEndHorizontal className="size-3.5" aria-hidden />
+                                </Button>
+                            </div>
+                        </Section>
+                        {multiNodes.length >= 3 ? (
+                            <Section title="Distribute">
+                                <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={() => distributeGroup("h")}>
+                                    <AlignHorizontalSpaceAround className="size-3.5" aria-hidden />
+                                    Horizontal
+                                </Button>
+                                <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={() => distributeGroup("v")}>
+                                    <AlignVerticalSpaceAround className="size-3.5" aria-hidden />
+                                    Vertical
+                                </Button>
+                            </Section>
+                        ) : null}
+                        <Section title="Actions">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="col-span-2 gap-1.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => {
+                                    beginGesture();
+                                    for (const id of [...selection]) removeNode(id);
+                                    endGesture();
+                                }}
+                            >
+                                <Trash2 className="size-3.5" aria-hidden />
+                                Delete {selection.length} blocks
+                            </Button>
+                        </Section>
+                    </div>
+                ) : (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+                        <p className="text-xs font-medium">No block selected</p>
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                            Click a block on the canvas or in Layers to edit its properties here.
+                        </p>
+                    </div>
+                )}
             </aside>
         );
     }
@@ -379,6 +555,27 @@ export function CampaignPropertyPanel({ store }: { readonly store: CampaignDocSt
         endGesture();
     };
 
+    const reorderExtreme = (to: "front" | "back"): void => {
+        const page = activePageOf(store.getState());
+        if (!page || page.rootIds.length === 0) return;
+        beginGesture();
+        reorderNodeTo(node.id, to === "front" ? page.rootIds.length - 1 : 0);
+        endGesture();
+    };
+
+    const alignToPage = (edge: "left" | "centerH" | "right" | "top" | "centerV" | "bottom"): void => {
+        if (node.locked) return;
+        beginGesture();
+        if (edge === "left") moveNode(node.id, 0, node.y);
+        else if (edge === "centerH") moveNode(node.id, Math.round((CAMPAIGN_CANVAS.width - node.w) / 2), node.y);
+        else if (edge === "right") moveNode(node.id, Math.max(0, CAMPAIGN_CANVAS.width - node.w), node.y);
+        else if (edge === "top") moveNode(node.id, node.x, 0);
+        else if (edge === "centerV") moveNode(node.id, node.x, Math.round((canvasHeight - node.h) / 2));
+        else moveNode(node.id, node.x, Math.max(0, canvasHeight - node.h));
+        endGesture();
+    };
+
+    const isLocked = node.locked === true;
     const altMissing = node.type === "image" && propString(node, "alt", "").trim() === "";
 
     return (
@@ -388,9 +585,26 @@ export function CampaignPropertyPanel({ store }: { readonly store: CampaignDocSt
                 <span className="rounded-full border px-2 py-0.5 text-[10px] font-medium capitalize">{node.type}</span>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-                <Section title="Lock">
-                    <ToggleRow label="Locked" checked={node.locked === true} onChange={(next) => setLocked(node.id, next)} />
-                </Section>
+                {isLocked ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                        <span className="font-medium">Block is locked</span>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 px-2 text-xs"
+                            onClick={() => setLocked(node.id, false)}
+                        >
+                            <LockOpen className="size-3" aria-hidden />
+                            Unlock
+                        </Button>
+                    </div>
+                ) : (
+                    <Section title="Lock">
+                        <ToggleRow label="Locked" checked={false} onChange={(next) => setLocked(node.id, next)} />
+                    </Section>
+                )}
+                <div className={cn("flex flex-col gap-5", isLocked && "pointer-events-none opacity-50")}>
                 {node.type === "image" ? (
                     <Section title="Image">
                         <ImageAssetField node={node} store={store} />
@@ -442,41 +656,74 @@ export function CampaignPropertyPanel({ store }: { readonly store: CampaignDocSt
                         </div>
                         <NumericField label="Font size" value={propNumber(node, "fontSize", 16)} min={1} onCommit={(next) => updateProps(node.id, { fontSize: Math.max(1, next) })} />
                         <TextStyleToggles node={node} store={store} />
-                        <ColorField label="Text color" value={propString(node, "color", "#111111")} fallback="#111111" onCommit={(next) => updateProps(node.id, { color: next })} />
+                        <ColorField label="Text color" value={propString(node, "color", "#111111")} fallback="#111111" swatches={paletteSwatches} onCommit={(next) => updateProps(node.id, { color: next })} />
                         <AlignField node={node} store={store} />
                         <NumericField label="Letter spacing" value={propNumber(node, "letterSpacing", 0)} onCommit={(next) => updateProps(node.id, { letterSpacing: next })} />
                         <NumericField label="Line height" value={propNumber(node, "lineHeight", 1.4)} min={0.5} onCommit={(next) => updateProps(node.id, { lineHeight: Math.max(0.5, next) })} />
                         <NumericField label="Stroke width" value={propNumber(node, "strokeWidth", 0)} min={0} onCommit={(next) => updateProps(node.id, { strokeWidth: Math.max(0, next) })} />
-                        <ColorField label="Stroke color" value={propString(node, "strokeColor", "#000000")} fallback="#000000" onCommit={(next) => updateProps(node.id, { strokeColor: next })} />
+                        <ColorField label="Stroke color" value={propString(node, "strokeColor", "#000000")} fallback="#000000" swatches={paletteSwatches} onCommit={(next) => updateProps(node.id, { strokeColor: next })} />
                     </Section>
                 ) : null}
-                {node.type === "shape" ? (
-                    <Section title="Fill and border">
-                        <ColorField label="Fill" value={propString(node, "fill", "#2563eb")} fallback="#2563eb" onCommit={(next) => updateProps(node.id, { fill: next })} />
-                        <ColorField label="Border color" value={propString(node, "borderColor", "#1e40af")} fallback="#1e40af" onCommit={(next) => updateProps(node.id, { borderColor: next })} />
-                        <NumericField label="Border width" value={propNumber(node, "borderWidth", 0)} min={0} onCommit={(next) => updateProps(node.id, { borderWidth: Math.max(0, next) })} />
-                        <NumericField label="Corner radius" value={propNumber(node, "radius", 8)} min={0} onCommit={(next) => updateProps(node.id, { radius: Math.max(0, next) })} />
-                        <div className="col-span-2 space-y-1.5">
-                            <span className="text-xs font-medium text-muted-foreground">Shape</span>
-                            <Select value={propString(node, "shape", "rect")} onValueChange={(next) => updateProps(node.id, { shape: next })}>
-                                <SelectTrigger aria-label="Shape" className="h-8 w-full text-xs" size="sm">
-                                    <SelectValue placeholder="Shape" />
-                                </SelectTrigger>
-                                <SelectContent className="max-h-60">
-                                    <SelectItem value="rect">Rectangle</SelectItem>
-                                    <SelectItem value="ellipse">Ellipse</SelectItem>
-                                    <SelectItem value="line">Line</SelectItem>
-                                    <SelectItem value="triangle">Triangle</SelectItem>
-                                    <SelectItem value="diamond">Diamond</SelectItem>
-                                    <SelectItem value="pentagon">Pentagon</SelectItem>
-                                    <SelectItem value="hexagon">Hexagon</SelectItem>
-                                    <SelectItem value="star">Star</SelectItem>
-                                    <SelectItem value="arrow">Arrow</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </Section>
-                ) : null}
+                {node.type === "shape" ? (() => {
+                    const shapeKind = propString(node, "shape", "rect");
+                    const supportsBorder = shapeKind === "rect" || shapeKind === "ellipse";
+                    const supportsRadius = shapeKind === "rect";
+                    return (
+                        <Section title={supportsBorder ? "Fill and border" : "Fill and shape"}>
+                            <ColorField label="Fill" value={propString(node, "fill", "#2563eb")} fallback="#2563eb" swatches={paletteSwatches} onCommit={(next) => updateProps(node.id, { fill: next })} />
+                            {supportsBorder ? (
+                                <>
+                                    <ColorField label="Border color" value={propString(node, "borderColor", "#1e40af")} fallback="#1e40af" swatches={paletteSwatches} onCommit={(next) => updateProps(node.id, { borderColor: next })} />
+                                    <NumericField label="Border width" value={propNumber(node, "borderWidth", 0)} min={0} onCommit={(next) => updateProps(node.id, { borderWidth: Math.max(0, next) })} />
+                                </>
+                            ) : null}
+                            {supportsRadius ? (
+                                <NumericField label="Corner radius" value={propNumber(node, "radius", 8)} min={0} onCommit={(next) => updateProps(node.id, { radius: Math.max(0, next) })} />
+                            ) : null}
+                            <div className="col-span-2 space-y-1.5">
+                                <span className="text-xs font-medium text-muted-foreground">Shape</span>
+                                <Select value={shapeKind} onValueChange={(next) => updateProps(node.id, { shape: next })}>
+                                    <SelectTrigger aria-label="Shape" className="h-8 w-full text-xs" size="sm">
+                                        <SelectValue placeholder="Shape" />
+                                    </SelectTrigger>
+                                    <SelectContent className="max-h-60">
+                                        <SelectItem value="rect">Rectangle</SelectItem>
+                                        <SelectItem value="ellipse">Ellipse</SelectItem>
+                                        <SelectItem value="line">Line</SelectItem>
+                                        <SelectItem value="triangle">Triangle</SelectItem>
+                                        <SelectItem value="diamond">Diamond</SelectItem>
+                                        <SelectItem value="pentagon">Pentagon</SelectItem>
+                                        <SelectItem value="hexagon">Hexagon</SelectItem>
+                                        <SelectItem value="star">Star</SelectItem>
+                                        <SelectItem value="arrow">Arrow</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </Section>
+                    );
+                })() : null}
+                <Section title="Align to page">
+                    <div className="col-span-2 grid grid-cols-6 gap-1">
+                        <Button aria-label="Align left edge" title="Align left" size="icon-sm" variant="outline" onClick={() => alignToPage("left")}>
+                            <AlignStartVertical className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button aria-label="Center horizontally" title="Center horizontally" size="icon-sm" variant="outline" onClick={() => alignToPage("centerH")}>
+                            <AlignCenterVertical className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button aria-label="Align right edge" title="Align right" size="icon-sm" variant="outline" onClick={() => alignToPage("right")}>
+                            <AlignEndVertical className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button aria-label="Align top edge" title="Align top" size="icon-sm" variant="outline" onClick={() => alignToPage("top")}>
+                            <AlignStartHorizontal className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button aria-label="Center vertically" title="Center vertically" size="icon-sm" variant="outline" onClick={() => alignToPage("centerV")}>
+                            <AlignCenterHorizontal className="size-3.5" aria-hidden />
+                        </Button>
+                        <Button aria-label="Align bottom edge" title="Align bottom" size="icon-sm" variant="outline" onClick={() => alignToPage("bottom")}>
+                            <AlignEndHorizontal className="size-3.5" aria-hidden />
+                        </Button>
+                    </div>
+                </Section>
                 <Section title="Position">
                     <NumericField label="X" value={node.x} onCommit={(next) => moveNode(node.id, Math.round(next), node.y)} />
                     <NumericField label="Y" value={node.y} onCommit={(next) => moveNode(node.id, node.x, Math.round(next))} />
@@ -486,11 +733,14 @@ export function CampaignPropertyPanel({ store }: { readonly store: CampaignDocSt
                     <NumericField label="Opacity" value={node.opacity} min={0} max={1} step={0.05} onCommit={(next) => setOpacity(node.id, Math.min(1, Math.max(0, next)))} />
                 </Section>
                 <Section title="Stacking">
-                    <div className="col-span-2 flex items-center gap-2">
-                        <Button aria-label="Bring forward" className="flex-1" size="sm" variant="outline" onClick={() => reorder("up")}>Forward</Button>
-                        <Button aria-label="Send backward" className="flex-1" size="sm" variant="outline" onClick={() => reorder("down")}>Backward</Button>
+                    <div className="col-span-2 grid grid-cols-2 gap-1.5">
+                        <Button aria-label="Bring to front" size="sm" variant="outline" className="h-7 text-xs" onClick={() => reorderExtreme("front")}>To front</Button>
+                        <Button aria-label="Send to back" size="sm" variant="outline" className="h-7 text-xs" onClick={() => reorderExtreme("back")}>To back</Button>
+                        <Button aria-label="Bring forward" size="sm" variant="outline" className="h-7 text-xs" onClick={() => reorder("up")}>Forward</Button>
+                        <Button aria-label="Send backward" size="sm" variant="outline" className="h-7 text-xs" onClick={() => reorder("down")}>Backward</Button>
                     </div>
                 </Section>
+                </div>
             </div>
         </aside>
     );
