@@ -5,10 +5,18 @@
  */
 
 import { dFetch } from "../utils/directus";
-import { ActivityCreateSchema, type Activity, type ActivityCreate } from "../types/pipeline.schema";
+import {
+  ActivityCreateSchema,
+  isTerminalStage,
+  kindSupportsDuration,
+  type Activity,
+  type ActivityCreate,
+  type Stage,
+} from "../types/pipeline.schema";
 
 const ACTIVITIES = "telemarketing_activity";
 const LEADS = "telemarketing_lead";
+const STAGES = "telemarketing_stage";
 
 /** ponytail: per-lead history is capped at 200 (newest first) — a lead never needs more on screen. */
 const HISTORY_LIMIT = 200;
@@ -57,8 +65,17 @@ export async function createActivity(input: ActivityCreate, agentId: number): Pr
   if (!Number.isInteger(agentId) || agentId <= 0) throw new Error("Invalid agent id");
   const data = parsed.data;
 
-  const lead = one<{ lead_id: number }>(await dFetch(`/items/${LEADS}/${data.lead_id}`));
+  const lead = one<{ lead_id: number; stage_id: number }>(
+    await dFetch(`/items/${LEADS}/${data.lead_id}?fields=lead_id,stage_id`),
+  );
   if (!lead) throw new Error("LEAD_NOT_FOUND");
+
+  const stage = one<Stage>(
+    await dFetch(`/items/${STAGES}/${lead.stage_id}?fields=stage_id,is_won,is_lost`),
+  );
+  if (stage && isTerminalStage(stage)) {
+    throw new Error("LEAD_LOCKED");
+  }
 
   const now = phNow();
   const occurredAt = data.occurred_at ?? now;
@@ -71,7 +88,7 @@ export async function createActivity(input: ActivityCreate, agentId: number): Pr
       kind: data.kind,
       outcome: data.kind === "note" ? null : (data.outcome ?? null),
       notes: data.notes?.trim() || null,
-      duration_minutes: data.duration_minutes ?? null,
+      duration_minutes: kindSupportsDuration(data.kind) ? (data.duration_minutes ?? null) : null,
       occurred_at: occurredAt,
       created_at: now,
       updated_at: now,
@@ -82,9 +99,16 @@ export async function createActivity(input: ActivityCreate, agentId: number): Pr
 
   // ponytail: a failed lead stamp is logged, never thrown — the activity is
   // already stored and `last_activity_at` self-heals on the next insert.
+  const leadPatch: Record<string, unknown> = {
+    last_activity_at: occurredAt,
+    updated_at: now,
+  };
+  if (data.next_follow_up_at !== undefined) {
+    leadPatch.next_follow_up_at = data.next_follow_up_at;
+  }
   const stamped = await dFetch(`/items/${LEADS}/${data.lead_id}`, {
     method: "PATCH",
-    body: JSON.stringify({ last_activity_at: occurredAt, updated_at: now }),
+    body: JSON.stringify(leadPatch),
   });
   if (stamped !== null && typeof stamped === "object" && "errors" in stamped) {
     console.error("[pipeline/activity] lead last_activity_at sync failed:", stamped);

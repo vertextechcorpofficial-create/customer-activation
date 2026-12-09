@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Inbox, Kanban, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -10,6 +11,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { NavUser } from "@/components/shared/app-sidebar/nav-user";
+import { cn } from "@/lib/utils";
 
 export type PipelineActiveTab = "board" | "pool" | "settings";
 
@@ -22,6 +24,8 @@ export type PipelineShellProps = {
   user: PipelineShellUser;
   crumb: string;
   active?: PipelineActiveTab;
+  /** Lock `<main>` to the viewport height (used by Board so columns own Y-scroll). */
+  fullHeight?: boolean;
   children: ReactNode;
 };
 
@@ -29,10 +33,10 @@ const BOARD_HREF = "/customer-activation/telemarketing/telemarketing-pipeline";
 const POOL_HREF = "/customer-activation/telemarketing/telemarketing-pipeline/pool";
 const SETTINGS_HREF = "/customer-activation/telemarketing/telemarketing-pipeline/settings";
 
-const TABS: Array<{ key: PipelineActiveTab; label: string; href: string }> = [
-  { key: "board", label: "Board", href: BOARD_HREF },
-  { key: "pool", label: "Pool", href: POOL_HREF },
-  { key: "settings", label: "Settings", href: SETTINGS_HREF },
+const TABS: Array<{ key: PipelineActiveTab; label: string; href: string; icon: LucideIcon }> = [
+  { key: "board", label: "Board", href: BOARD_HREF, icon: Kanban },
+  { key: "pool", label: "Pool", href: POOL_HREF, icon: Inbox },
+  { key: "settings", label: "Settings", href: SETTINGS_HREF, icon: SlidersHorizontal },
 ];
 
 function pickString(obj: Record<string, unknown> | null | undefined, keys: string[]): string {
@@ -54,60 +58,104 @@ export function headerUser(payload: Record<string, unknown> | null): PipelineShe
   };
 }
 
-/** The topbar + tab nav + scrolling content frame shared by all pipeline routes. */
-export function PipelineShell({ user, crumb, active, children }: PipelineShellProps) {
+function SectionSwitcher({
+  active,
+  className,
+}: {
+  active?: PipelineActiveTab;
+  className?: string;
+}) {
+  return (
+    <nav
+      aria-label="Pipeline sections"
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5",
+        className,
+      )}
+    >
+      {TABS.map((tab) => {
+        const isActive = tab.key === active;
+        const Icon = tab.icon;
+        return (
+          <Link
+            key={tab.key}
+            href={tab.href}
+            aria-current={isActive ? "page" : undefined}
+            className={cn(
+              "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors md:min-h-0 md:h-7",
+              isActive
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-3.5 shrink-0" aria-hidden />
+            <span>{tab.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/**
+ * Slim unified shell for all pipeline routes:
+ * integrates the Board / Pool / Settings switcher directly into the topbar on md+
+ * so the workspace starts immediately below a single 56px header.
+ */
+export function PipelineShell({
+  user,
+  crumb,
+  active,
+  fullHeight = false,
+  children,
+}: PipelineShellProps) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b bg-background shadow-sm sm:h-16">
-        <div className="flex h-full min-w-0 items-center gap-2 px-3 sm:px-4">
+      <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-3 sm:px-4">
+        <div className="flex h-full min-w-0 items-center gap-2">
           <SidebarTrigger className="-ml-1 shrink-0" />
           <Separator
             orientation="vertical"
-            className="mr-2 hidden shrink-0 data-[orientation=vertical]:h-4 sm:block"
+            className="mr-1 hidden shrink-0 data-[orientation=vertical]:h-4 sm:block"
           />
-          <Breadcrumb>
-            <BreadcrumbList>
-              <BreadcrumbItem className="hidden shrink-0 md:block">
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap">
+              <BreadcrumbItem className="hidden shrink-0 lg:block">
                 <BreadcrumbLink href="/customer-activation">Customer Activation</BreadcrumbLink>
               </BreadcrumbItem>
-              <BreadcrumbSeparator className="hidden shrink-0 md:block" />
-              <BreadcrumbItem className="hidden shrink-0 md:block">
+              <BreadcrumbSeparator className="hidden shrink-0 lg:block" />
+              <BreadcrumbItem className="hidden shrink-0 sm:block">
                 <BreadcrumbLink href="/customer-activation/telemarketing">Telemarketing</BreadcrumbLink>
               </BreadcrumbItem>
-              <BreadcrumbSeparator className="hidden shrink-0 md:block" />
-              <BreadcrumbItem>
-                <span className="truncate font-normal text-foreground">{crumb}</span>
+              <BreadcrumbSeparator className="hidden shrink-0 sm:block" />
+              <BreadcrumbItem className="min-w-0">
+                <span className="truncate font-medium text-foreground">{crumb}</span>
               </BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
         </div>
-        <div className="flex h-full shrink-0 items-center px-2 sm:px-4">
+
+        <SectionSwitcher active={active} className="hidden md:inline-flex shrink-0" />
+
+        <div className="flex h-full shrink-0 items-center">
           <NavUser user={user} />
         </div>
       </header>
+
+      {/* Compact mobile section switcher */}
+      <div className="flex shrink-0 items-center justify-center border-b bg-background px-3 py-1.5 md:hidden">
+        <SectionSwitcher active={active} className="w-full justify-between" />
+      </div>
+
       <main
         tabIndex={0}
-        className="min-h-0 min-w-0 flex-1 overflow-y-auto p-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:p-4"
+        className={cn(
+          "min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          fullHeight
+            ? "flex flex-col overflow-hidden px-3 py-2.5 sm:px-4"
+            : "overflow-y-auto p-3 sm:p-4",
+        )}
       >
-        <nav aria-label="Pipeline sections" className="flex flex-wrap items-center gap-1 border-b border-border pb-2 mb-4">
-          {TABS.map((tab) => {
-            const isActive = tab.key === active;
-            return (
-              <Link
-                key={tab.key}
-                href={tab.href}
-                aria-current={isActive ? "page" : undefined}
-                className={
-                  isActive
-                    ? "inline-flex min-h-[36px] items-center rounded-md bg-muted px-3 py-1.5 text-sm font-medium text-foreground"
-                    : "inline-flex min-h-[36px] items-center rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                }
-              >
-                {tab.label}
-              </Link>
-            );
-          })}
-        </nav>
         {children}
       </main>
     </div>

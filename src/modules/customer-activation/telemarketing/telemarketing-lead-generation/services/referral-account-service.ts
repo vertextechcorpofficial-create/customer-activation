@@ -21,7 +21,8 @@ export interface ReferralAccount {
     account_status: ReferralAccountStatus | string | null;
     email_verified: number | boolean | null;
     created_at: string | null;
-    website_id: number;
+    /** Optional origin/signup website id (`referrals_account.website_id` is nullable; accounts are global). */
+    website_id: number | null;
     /** Product code the registrant asked for (`product_code`). Null when no enquiry. */
     product_code: string | null;
     /** Free-text need stored at registration (`need_text`). */
@@ -169,7 +170,7 @@ export async function listReferralAccounts(query: ReferralAccountQuery): Promise
         const lead = leadByReferrer.get(item.referrer_id);
         return {
             ...item,
-            website_id: item.website_id as number,
+            website_id: typeof item.website_id === "number" ? item.website_id : null,
             website_code: site?.website_code ?? null,
             website_name: site?.name ?? null,
             lead_id: lead?.lead_id ?? null,

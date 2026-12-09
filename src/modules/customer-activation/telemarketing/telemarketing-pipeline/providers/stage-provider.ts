@@ -51,15 +51,30 @@ export function deactivateStage(stageId: number): Promise<Stage> {
   return request<Stage>(`${BASE}/${stageId}`, { method: "DELETE" });
 }
 
-/** Move a lead to another stage (lost reason required on a lost stage). */
+export interface MoveStagePayload {
+  stage_id: number;
+  comment: string;
+  lost_reason?: string;
+  proof_file_id?: string | null;
+}
+
+export interface MoveStageResponse {
+  lead: LeadView;
+  conversion: unknown;
+  status: "moved" | "pending_verification";
+  verification_id: number | null;
+}
+
+/** Move a lead to another stage (comment always required; proof required on terminal stages). */
 export function moveLeadStage(
   leadId: number,
-  stageId: number,
-  lostReason?: string,
-  note?: string,
-): Promise<{ lead: LeadView; conversion: unknown }> {
-  return request<{ lead: LeadView; conversion: unknown }>(`/api/customer-activation/telemarketing/telemarketing-pipeline/leads/${leadId}/stage`, {
-    method: "POST",
-    body: JSON.stringify({ stage_id: stageId, lost_reason: lostReason, note }),
-  });
+  payload: MoveStagePayload,
+): Promise<MoveStageResponse> {
+  return request<MoveStageResponse>(
+    `/api/customer-activation/telemarketing/telemarketing-pipeline/leads/${leadId}/stage`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
 }

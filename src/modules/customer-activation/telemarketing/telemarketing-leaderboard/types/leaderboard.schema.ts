@@ -88,6 +88,7 @@ export type Leaderboard = z.infer<typeof LeaderboardSchema>;
 export const LeaderboardDataSchema = z.object({
   period: LeaderboardPeriodSchema,
   range: LeaderboardRangeSchema,
+  me_agent_id: z.number().int().nullable().optional(),
   rows: LeaderboardSchema,
 });
 export type LeaderboardData = z.infer<typeof LeaderboardDataSchema>;

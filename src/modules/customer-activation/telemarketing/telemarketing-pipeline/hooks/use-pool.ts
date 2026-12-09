@@ -13,15 +13,27 @@ export interface UsePoolParams {
   search?: string;
   stageId?: number;
   productId?: number;
+  tagId?: number;
   sort?: PoolSort;
   page?: number;
   limit?: number;
   includeClosed?: boolean;
+  includeCold?: boolean;
 }
 
-/** Lead pool: open leads, plus closed ones when `includeClosed` is set. */
+/** Lead pool: open leads, plus closed/cold ones when enabled. */
 export function usePool(params: UsePoolParams = {}) {
-  const { search, stageId, productId, sort, page = 1, limit = 10, includeClosed = false } = params;
+  const {
+    search,
+    stageId,
+    productId,
+    tagId,
+    sort,
+    page = 1,
+    limit = 10,
+    includeClosed = false,
+    includeCold = false,
+  } = params;
   const [pool, setPool] = useState<PoolResult | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -31,10 +43,12 @@ export function usePool(params: UsePoolParams = {}) {
     search: search ?? "",
     stageId: stageId ?? null,
     productId: productId ?? null,
+    tagId: tagId ?? null,
     sort: sort ?? null,
     page,
     limit,
     includeClosed,
+    includeCold,
   });
 
   const refresh = useCallback(async () => {
@@ -51,10 +65,12 @@ export function usePool(params: UsePoolParams = {}) {
             search: parsed.search?.trim() ? parsed.search.trim() : undefined,
             stageId: parsed.stageId ?? undefined,
             productId: parsed.productId ?? undefined,
+            tagId: parsed.tagId ?? undefined,
             sort: parsed.sort ?? undefined,
             page: parsed.page,
             limit: parsed.limit,
             includeClosed: parsed.includeClosed || undefined,
+            includeCold: parsed.includeCold || undefined,
           },
           controller.signal,
         ),

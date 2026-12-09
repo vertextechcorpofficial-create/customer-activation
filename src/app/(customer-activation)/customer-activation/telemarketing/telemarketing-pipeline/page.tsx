@@ -20,7 +20,7 @@ export default async function TelemarketingPipelinePage() {
   const payload = token ? decodeJwtPayload(token) : null;
 
   return (
-    <PipelineShell user={headerUser(payload)} crumb="Board" active="board">
+    <PipelineShell user={headerUser(payload)} crumb="Board" active="board" fullHeight>
       <PipelineBoard />
     </PipelineShell>
   );

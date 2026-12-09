@@ -33,6 +33,7 @@ const CONVERTED_CAP = 10_000;
 
 interface AgentRow {
     agent_id: number;
+    user_id?: number | null;
     display_name: string;
     agent_code: string;
 }
@@ -58,6 +59,7 @@ interface LeadRow {
 
 export interface PerUserReportArgs {
     period?: unknown;
+    userId?: number | null;
 }
 
 function phNow(): string {
@@ -211,7 +213,7 @@ export async function listPerUserReport(args: PerUserReportArgs): Promise<PerUse
 
     const [agentBody, activityBody, claimBody, convertedBody] = await Promise.all([
         dFetch(
-            `/items/${AGENTS}?limit=${AGENT_CAP}&fields=agent_id,display_name,agent_code`,
+            `/items/${AGENTS}?limit=${AGENT_CAP}&fields=agent_id,user_id,display_name,agent_code`,
         ),
         dFetch(
             `/items/${ACTIVITIES}?filter=${activityFilter}&sort=occurred_at&limit=${ACTIVITY_CAP}&fields=agent_id,kind,occurred_at`,
@@ -282,5 +284,10 @@ export async function listPerUserReport(args: PerUserReportArgs): Promise<PerUse
     }));
     rows.sort((a, b) => b.conversions - a.conversions || b.activities_total - a.activities_total);
 
-    return { period, start, end, rows };
+    const meAgentId =
+        typeof args.userId === "number" && Number.isInteger(args.userId)
+            ? (agents.find((a) => Number(a.user_id) === args.userId)?.agent_id ?? null)
+            : null;
+
+    return { period, start, end, me_agent_id: meAgentId, rows };
 }

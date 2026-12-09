@@ -13,6 +13,7 @@ function toMessage(error: unknown): string {
 export function useLeaderboard(period: LeaderboardPeriod = 30) {
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [range, setRange] = useState<LeaderboardRange | null>(null);
+  const [meAgentId, setMeAgentId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,6 +24,7 @@ export function useLeaderboard(period: LeaderboardPeriod = 30) {
       const data = await getLeaderboard(period);
       setRows(data.rows);
       setRange(data.range);
+      setMeAgentId(data.me_agent_id ?? null);
     } catch (err) {
       const message = toMessage(err);
       setError(message);
@@ -36,5 +38,5 @@ export function useLeaderboard(period: LeaderboardPeriod = 30) {
     void refresh();
   }, [refresh]);
 
-  return { rows, range, period, isLoading, error, refresh };
+  return { rows, range, meAgentId, period, isLoading, error, refresh };
 }

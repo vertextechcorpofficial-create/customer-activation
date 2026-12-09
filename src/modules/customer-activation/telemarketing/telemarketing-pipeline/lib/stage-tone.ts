@@ -46,3 +46,21 @@ export function stageAccentClass(tone: Tone): string {
       return "border-t-border";
   }
 }
+
+/** Semantic dot colour class matching the stage tone. */
+export function stageDotClass(tone: Tone): string {
+  switch (tone) {
+    case "success":
+      return "bg-success";
+    case "warning":
+      return "bg-warning";
+    case "destructive":
+      return "bg-destructive";
+    case "info":
+      return "bg-info";
+    case "primary":
+      return "bg-primary";
+    default:
+      return "bg-muted-foreground/60";
+  }
+}

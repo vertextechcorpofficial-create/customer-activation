@@ -12,11 +12,7 @@ export const metadata: Metadata = {
 
 export default function LeadGenerationPage() {
     return (
-        <TelemarketingPageShell
-            crumb="Lead Generation"
-            title="Lead generation"
-            description="Build leads from the customer DB, the prospecting queue, and the client DB."
-        >
+        <TelemarketingPageShell crumb="Lead Generation">
             <LeadGenerationModule />
         </TelemarketingPageShell>
     );

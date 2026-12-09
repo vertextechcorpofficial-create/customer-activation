@@ -48,12 +48,12 @@ export async function TelemarketingPageShell({
 
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b shadow-sm bg-background sm:h-16 overflow-hidden">
-                <div className="flex h-full min-w-0 items-center gap-2 px-3 sm:px-4 overflow-hidden">
+            <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-3 sm:px-4 overflow-hidden">
+                <div className="flex h-full min-w-0 items-center gap-2 overflow-hidden">
                     <SidebarTrigger className="-ml-1 shrink-0" />
                     <Separator
                         orientation="vertical"
-                        className="hidden sm:block mr-2 data-[orientation=vertical]:h-4 shrink-0"
+                        className="mr-1 hidden shrink-0 data-[orientation=vertical]:h-4 sm:block"
                     />
                     <div className="min-w-0 overflow-hidden">
                         <Breadcrumb>
@@ -71,7 +71,7 @@ export async function TelemarketingPageShell({
                                 </BreadcrumbItem>
                                 <BreadcrumbSeparator className="hidden md:block shrink-0" />
                                 <BreadcrumbItem className="min-w-0 overflow-hidden">
-                                    <BreadcrumbPage className="truncate max-w-[56vw] sm:max-w-[60vw] md:max-w-none">
+                                    <BreadcrumbPage className="truncate max-w-[56vw] sm:max-w-[60vw] md:max-w-none font-medium">
                                         {crumb}
                                     </BreadcrumbPage>
                                 </BreadcrumbItem>
@@ -80,17 +80,17 @@ export async function TelemarketingPageShell({
                     </div>
                 </div>
 
-                <div className="flex h-full items-center px-2 sm:px-4 shrink-0 max-w-[48vw] sm:max-w-none overflow-hidden">
+                <div className="flex h-full shrink-0 items-center max-w-[48vw] sm:max-w-none overflow-hidden">
                     <NavUser user={{ name, email }} />
                 </div>
             </header>
 
-            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4">
                 {title ? (
-                    <div className="mb-4">
-                        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+                    <div className="mb-3">
+                        <h1 className="text-base font-semibold tracking-tight">{title}</h1>
                         {description ? (
-                            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
                         ) : null}
                     </div>
                 ) : null}

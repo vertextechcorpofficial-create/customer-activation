@@ -1,25 +1,26 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Check, ChevronsUpDown, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
-    Command,
-    CommandEmpty,
-    CommandGroup,
-    CommandInput,
-    CommandItem,
-    CommandList,
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
 } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 interface TagOption {
-    tag_id: number;
-    tag_code: string;
-    tag_name: string;
-    color: string | null;
-    is_active: number | boolean;
+  tag_id: number;
+  tag_code: string;
+  tag_name: string;
+  color: string | null;
+  is_active: number | boolean;
 }
 
 // ponytail: hard ceiling of 100 active tags — never the full collection; the
@@ -27,165 +28,189 @@ interface TagOption {
 const TAGS_URL = "/api/customer-activation/telemarketing/telemarketing-tags?limit=100";
 
 function TagChip({ children, color }: { children: ReactNode; color?: string | null }) {
-    return (
-        <span
-            className="inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent bg-secondary px-2 py-0.5 text-xs font-medium whitespace-nowrap text-secondary-foreground"
-            style={color ? { backgroundColor: color + "1f" } : undefined}
-        >
-            {children}
-        </span>
-    );
+  return (
+    <span
+      className="inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent bg-secondary px-2 py-0.5 text-xs font-medium whitespace-nowrap text-secondary-foreground"
+      style={color ? { backgroundColor: color + "1f" } : undefined}
+    >
+      {children}
+    </span>
+  );
 }
 
 /**
- * Searchable multi-select over `telemarketing_tag`.
- *
- * An in-flow disclosure, not a popover: inside a Dialog a portalled panel
- * fights the dismissable layer, and the un-portalled variant gets clipped at
- * the dialog's bottom edge. Living in the form's own scroll container avoids
- * both.
+ * Searchable multi-select over `telemarketing_tag` using canonical Popover + Command.
+ * Defaults to `modal={true}` so wheel scroll and clicks stay responsive inside dialogs.
  */
 export function TagMultiCombobox({
-    value,
-    onChange,
-    disabled,
+  value,
+  onChange,
+  disabled,
+  modal = true,
 }: {
-    value: number[];
-    onChange: (ids: number[]) => void;
-    disabled?: boolean;
+  value: number[];
+  onChange: (ids: number[]) => void;
+  disabled?: boolean;
+  modal?: boolean;
 }) {
-    const panelId = useId();
-    const [open, setOpen] = useState(false);
-    const [tags, setTags] = useState<TagOption[] | null>(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const inFlight = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [tags, setTags] = useState<TagOption[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
 
-    // Lazy: fetch on first open, never on mount — the dialog may never need
-    // tags. The re-entry guard is a ref so the request cannot cancel itself
-    // the way a `loading` dependency did.
-    async function loadTags() {
-        if (inFlight.current) return;
-        inFlight.current = true;
-        setLoading(true);
-        setError(null);
-        try {
-            const res = await fetch(TAGS_URL);
-            const body = (await res.json().catch(() => null)) as
-                | { success: boolean; data?: TagOption[]; message?: string }
-                | null;
-            if (!res.ok || !body?.success) throw new Error(body?.message ?? "Could not load tags");
-            setTags((body.data ?? []).filter((t) => Number(t.is_active) === 1));
-        } catch (e) {
-            setError(e instanceof Error ? e.message : "Could not load tags");
-        } finally {
-            inFlight.current = false;
-            setLoading(false);
-        }
+  // Lazy: fetch on first open, never on mount — the dialog may never need
+  // tags. The re-entry guard is a ref so the request cannot cancel itself
+  // the way a `loading` dependency did.
+  async function loadTags() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(TAGS_URL);
+      const body = (await res.json().catch(() => null)) as
+        | { success: boolean; data?: TagOption[]; message?: string }
+        | null;
+      if (!res.ok || !body?.success) throw new Error(body?.message ?? "Could not load tags");
+      setTags((body.data ?? []).filter((t) => Number(t.is_active) === 1));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load tags");
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
     }
+  }
 
-    const toggleOpen = () => {
-        const next = !open;
-        setOpen(next);
-        if (next && tags === null) void loadTags();
-    };
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next && tags === null) void loadTags();
+  };
 
-    const selected = (tags ?? []).filter((t) => value.includes(t.tag_id));
-    const toggle = (id: number) =>
-        onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
+  const selected = (tags ?? []).filter((t) => value.includes(t.tag_id));
+  const toggle = (id: number) =>
+    onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
 
-    return (
-        <div className="space-y-2">
-            <Button
-                type="button"
-                variant="outline"
-                aria-label="Select tags"
-                aria-expanded={open}
-                aria-controls={open ? panelId : undefined}
-                disabled={disabled}
-                onClick={toggleOpen}
-                className="w-full justify-between font-normal"
+  const triggerLabel = selected.length
+    ? `${selected.length} tag${selected.length === 1 ? "" : "s"} selected`
+    : "Select tags";
+
+  return (
+    <div className="space-y-2">
+      <Popover open={open} onOpenChange={handleOpenChange} modal={modal}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-label="Select tags"
+            aria-expanded={open}
+            disabled={disabled}
+            className="h-9 w-full justify-between px-3 text-sm font-normal"
+          >
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-left",
+                selected.length === 0 && "text-muted-foreground",
+              )}
+              title={triggerLabel}
             >
-                <span className="truncate">
-                    {selected.length
-                        ? `${selected.length} tag${selected.length === 1 ? "" : "s"} selected`
-                        : "Select tags"}
-                </span>
-                <ChevronDown
-                    className={cn("size-4 shrink-0 opacity-50 transition-transform", open && "rotate-180")}
-                    aria-hidden
-                />
-            </Button>
+              {triggerLabel}
+            </span>
+            <ChevronsUpDown className="ml-1.5 size-3.5 shrink-0 opacity-50" aria-hidden />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+        >
+          <Command label="Search tags">
+            <CommandInput placeholder="Search tags…" />
+            <CommandList
+              className="max-h-64 overflow-y-auto overscroll-contain"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              <CommandEmpty>
+                {loading ? (
+                  "Loading tags…"
+                ) : error ? (
+                  <span className="grid justify-items-center gap-2 py-2">
+                    <span>{error}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadTags()}
+                    >
+                      Retry
+                    </Button>
+                  </span>
+                ) : (
+                  "No tags found."
+                )}
+              </CommandEmpty>
+              <CommandGroup>
+                {(tags ?? []).map((tag) => {
+                  const isSelected = value.includes(tag.tag_id);
+                  return (
+                    <CommandItem
+                      key={tag.tag_id}
+                      value={`${tag.tag_name} ${tag.tag_code}`}
+                      onSelect={() => toggle(tag.tag_id)}
+                    >
+                      <Check
+                        className={cn(
+                          "mr-2 size-4 shrink-0",
+                          isSelected ? "opacity-100" : "opacity-0",
+                        )}
+                        aria-hidden
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="mr-2 size-2.5 shrink-0 rounded-full border border-border/60"
+                        style={{ backgroundColor: tag.color ?? "transparent" }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate" title={tag.tag_name}>
+                          {tag.tag_name}
+                        </span>
+                        {tag.tag_code ? (
+                          <span
+                            className="block truncate font-mono text-xs text-muted-foreground"
+                            title={tag.tag_code}
+                          >
+                            {tag.tag_code}
+                          </span>
+                        ) : null}
+                      </div>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
 
-            {open ? (
-                <div id={panelId} className="overflow-hidden rounded-md border">
-                    <Command>
-                        <CommandInput placeholder="Search tags..." autoFocus />
-                        <CommandList className="max-h-56">
-                            <CommandEmpty>
-                                {loading ? (
-                                    "Loading tags..."
-                                ) : error ? (
-                                    <span className="grid gap-2 justify-items-center py-2">
-                                        <span>{error}</span>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => void loadTags()}
-                                        >
-                                            Retry
-                                        </Button>
-                                    </span>
-                                ) : (
-                                    "No tags found."
-                                )}
-                            </CommandEmpty>
-                            <CommandGroup>
-                                {(tags ?? []).map((tag) => (
-                                    <CommandItem
-                                        key={tag.tag_id}
-                                        value={`${tag.tag_name} ${tag.tag_code}`}
-                                        onSelect={() => toggle(tag.tag_id)}
-                                    >
-                                        <span
-                                            aria-hidden="true"
-                                            className="mr-2 size-3 shrink-0 rounded-full border"
-                                            style={{ backgroundColor: tag.color ?? "transparent" }}
-                                        />
-                                        <span className="min-w-0 flex-1 truncate">{tag.tag_name}</span>
-                                        <Check
-                                            className={cn(
-                                                "size-4 shrink-0",
-                                                value.includes(tag.tag_id) ? "opacity-100" : "opacity-0",
-                                            )}
-                                            aria-hidden
-                                        />
-                                    </CommandItem>
-                                ))}
-                            </CommandGroup>
-                        </CommandList>
-                    </Command>
-                </div>
-            ) : null}
-
-            {selected.length > 0 ? (
-                <div className="flex flex-wrap gap-1">
-                    {selected.map((tag) => (
-                        <TagChip key={tag.tag_id} color={tag.color}>
-                            {tag.tag_name}
-                            <button
-                                type="button"
-                                onClick={() => toggle(tag.tag_id)}
-                                aria-label={`Remove ${tag.tag_name}`}
-                                className="rounded-sm opacity-70 hover:opacity-100"
-                            >
-                                <X className="size-3" aria-hidden />
-                            </button>
-                        </TagChip>
-                    ))}
-                </div>
-            ) : null}
+      {selected.length > 0 ? (
+        <div className="flex flex-wrap gap-1">
+          {selected.map((tag) => (
+            <TagChip key={tag.tag_id} color={tag.color}>
+              <span className="max-w-40 truncate" title={tag.tag_name}>
+                {tag.tag_name}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggle(tag.tag_id)}
+                aria-label={`Remove ${tag.tag_name}`}
+                className="rounded-sm opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+              >
+                <X className="size-3" aria-hidden />
+              </button>
+            </TagChip>
+          ))}
         </div>
-    );
+      ) : null}
+    </div>
+  );
 }

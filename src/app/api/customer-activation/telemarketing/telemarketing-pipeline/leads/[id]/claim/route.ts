@@ -97,6 +97,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     if (body instanceof NextResponse) return body;
     return NextResponse.json({ success: true, data: await release(leadId, auth.agentId, auth.userId) });
   } catch (e) {
+    if (e instanceof ClaimServiceError)
+      return NextResponse.json({ success: false, message: e.message }, { status: e.status });
     console.error("[pipeline/leads/:id/claim DELETE]", e);
     return NextResponse.json({ success: false, message: "Internal server error" }, { status: 500 });
   }

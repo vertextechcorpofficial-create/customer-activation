@@ -60,6 +60,7 @@ export function WebsiteCombobox({
     return (
         <Popover
             open={open}
+            modal={true}
             onOpenChange={(next) => {
                 setOpen(next);
                 if (!next) setQuery("");
@@ -77,22 +78,36 @@ export function WebsiteCombobox({
                     aria-invalid={invalid}
                     aria-describedby={describedBy}
                     disabled={disabled || websitesLoading}
-                    className="w-full justify-between font-normal"
+                    className="h-9 w-full justify-between px-3 text-sm font-normal"
                 >
-                    <span className="min-w-0 flex-1 truncate text-left" title={label}>
+                    <span
+                        className={cn(
+                            "min-w-0 flex-1 truncate text-left",
+                            !selected && "text-muted-foreground",
+                        )}
+                        title={label}
+                    >
                         {label}
                     </span>
-                    <ChevronsUpDown className="size-4 shrink-0 opacity-50" aria-hidden />
+                    <ChevronsUpDown className="ml-1.5 size-3.5 shrink-0 opacity-50" aria-hidden />
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+            <PopoverContent
+                align="start"
+                sideOffset={4}
+                data-website-picker
+                className="pointer-events-auto w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+            >
                 <Command shouldFilter={false} label="Search websites">
                     <CommandInput
                         placeholder="Search websites…"
                         value={query}
                         onValueChange={setQuery}
                     />
-                    <CommandList className="max-h-60">
+                    <CommandList
+                        className="max-h-64 overflow-y-auto overscroll-contain"
+                        onWheel={(event) => event.stopPropagation()}
+                    >
                         <CommandEmpty>
                             {websitesLoading ? "Loading websites…" : "No websites found."}
                         </CommandEmpty>
@@ -104,7 +119,6 @@ export function WebsiteCombobox({
                                         key={site.website_id}
                                         value={`${site.name} ${site.website_code} ${site.website_id}`}
                                         keywords={[site.name, site.website_code]}
-                                        title={site.name}
                                         onSelect={() => {
                                             onChange(String(site.website_id));
                                             setOpen(false);
@@ -113,12 +127,24 @@ export function WebsiteCombobox({
                                     >
                                         <Check
                                             className={cn(
-                                                "size-4 shrink-0",
+                                                "mr-2 size-4 shrink-0",
                                                 isSelected ? "opacity-100" : "opacity-0",
                                             )}
                                             aria-hidden
                                         />
-                                        <span className="min-w-0 flex-1 truncate">{site.name}</span>
+                                        <div className="min-w-0 flex-1">
+                                            <span className="block truncate" title={site.name}>
+                                                {site.name}
+                                            </span>
+                                            {site.website_code ? (
+                                                <span
+                                                    className="block truncate font-mono text-xs text-muted-foreground"
+                                                    title={site.website_code}
+                                                >
+                                                    {site.website_code}
+                                                </span>
+                                            ) : null}
+                                        </div>
                                     </CommandItem>
                                 );
                             })}
@@ -151,7 +177,8 @@ export function WebsiteFilterCombobox({
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
     const filtered = websites.filter((site) => matches(site, query));
-    const selected = value == null ? null : (websites.find((site) => site.website_id === value) ?? null);
+    const selected =
+        value == null ? null : (websites.find((site) => site.website_id === value) ?? null);
     const label = selected ? selected.name : isLoading ? "Loading websites…" : "All websites";
 
     if (error && websites.length === 0) {
@@ -161,7 +188,7 @@ export function WebsiteFilterCombobox({
                 variant="outline"
                 size="sm"
                 onClick={onRetry}
-                className="shrink-0 whitespace-nowrap"
+                className="h-8 shrink-0 px-2.5 text-xs whitespace-nowrap"
             >
                 Retry websites
             </Button>
@@ -180,27 +207,35 @@ export function WebsiteFilterCombobox({
                 <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     role="combobox"
                     aria-expanded={open}
                     aria-label="Filter by website"
                     disabled={disabled || isLoading}
-                    className="w-[150px] shrink-0 justify-between font-normal sm:w-[170px]"
+                    className="h-8 w-full justify-between bg-background px-2.5 text-xs font-normal sm:w-48"
                 >
-                    <span className="min-w-0 flex-1 truncate text-left" title={label}>
+                    <span
+                        className={cn(
+                            "min-w-0 flex-1 truncate text-left",
+                            !selected && "text-muted-foreground",
+                        )}
+                        title={label}
+                    >
                         {label}
                     </span>
-                    <ChevronsUpDown className="size-4 shrink-0 opacity-50" aria-hidden />
+                    <ChevronsUpDown className="ml-1.5 size-3.5 shrink-0 opacity-50" aria-hidden />
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+            <PopoverContent align="start" className="w-[340px] max-w-[calc(100vw-2rem)] p-0">
                 <Command shouldFilter={false} label="Search websites">
                     <CommandInput
                         placeholder="Search websites…"
                         value={query}
                         onValueChange={setQuery}
                     />
-                    <CommandList className="max-h-60">
+                    <CommandList
+                        className="max-h-64 overflow-y-auto overscroll-contain"
+                        onWheel={(event) => event.stopPropagation()}
+                    >
                         <CommandEmpty>
                             {isLoading ? "Loading websites…" : "No websites found."}
                         </CommandEmpty>
@@ -208,7 +243,6 @@ export function WebsiteFilterCombobox({
                             <CommandItem
                                 value="all websites"
                                 keywords={["all", "websites"]}
-                                title="All websites"
                                 onSelect={() => {
                                     onChange(null);
                                     setOpen(false);
@@ -217,12 +251,14 @@ export function WebsiteFilterCombobox({
                             >
                                 <Check
                                     className={cn(
-                                        "size-4 shrink-0",
+                                        "mr-2 size-4 shrink-0",
                                         value == null ? "opacity-100" : "opacity-0",
                                     )}
                                     aria-hidden
                                 />
-                                <span className="min-w-0 flex-1 truncate">All websites</span>
+                                <span className="min-w-0 flex-1 truncate" title="All websites">
+                                    All websites
+                                </span>
                             </CommandItem>
                             {filtered.map((site) => {
                                 const isSelected = site.website_id === value;
@@ -231,7 +267,6 @@ export function WebsiteFilterCombobox({
                                         key={site.website_id}
                                         value={`${site.name} ${site.website_code} ${site.website_id}`}
                                         keywords={[site.name, site.website_code]}
-                                        title={site.name}
                                         onSelect={() => {
                                             onChange(site.website_id);
                                             setOpen(false);
@@ -240,12 +275,24 @@ export function WebsiteFilterCombobox({
                                     >
                                         <Check
                                             className={cn(
-                                                "size-4 shrink-0",
+                                                "mr-2 size-4 shrink-0",
                                                 isSelected ? "opacity-100" : "opacity-0",
                                             )}
                                             aria-hidden
                                         />
-                                        <span className="min-w-0 flex-1 truncate">{site.name}</span>
+                                        <div className="min-w-0 flex-1">
+                                            <span className="block truncate" title={site.name}>
+                                                {site.name}
+                                            </span>
+                                            {site.website_code ? (
+                                                <span
+                                                    className="block truncate font-mono text-xs text-muted-foreground"
+                                                    title={site.website_code}
+                                                >
+                                                    {site.website_code}
+                                                </span>
+                                            ) : null}
+                                        </div>
                                     </CommandItem>
                                 );
                             })}

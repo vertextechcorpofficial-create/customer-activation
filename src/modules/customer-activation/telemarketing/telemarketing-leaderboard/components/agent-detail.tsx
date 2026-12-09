@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Mail, MapPin, Phone, Users } from "lucide-react";
+import { ArrowRight, Mail, MapPin, Phone, Users } from "lucide-react";
 import { cn, formatDateTime as formatSharedDateTime } from "@/lib/utils";
 import type { LeaderboardRow } from "../types/leaderboard.schema";
 
@@ -15,8 +15,7 @@ const CHANNELS = [
 
 /**
  * The stored value is Philippine wall-clock ("YYYY-MM-DD HH:mm:ss"), so it is
- * read as +08:00 before formatting via the shared formatter — one human
- * format everywhere, never raw ISO.
+ * read as +08:00 before formatting via the shared formatter.
  */
 function formatLastActivity(value: string | null): string {
   if (!value) return "—";
@@ -27,10 +26,7 @@ function formatLastActivity(value: string | null): string {
 }
 
 /**
- * Shared inline detail panel — used by podium cards and ranked-list rows
- * alike. Breakdown bars are proportional to the agent's own activity total
- * (channel mix), stats are the three score inputs, and the only navigation
- * affordance is the "View history" link (rows themselves never navigate).
+ * Shared inline detail panel — used by podium cards and ranked-list rows alike.
  */
 export function AgentDetail({ row, id }: { row: LeaderboardRow; id: string }) {
   const total = Math.max(row.activities, 1);
@@ -73,10 +69,12 @@ export function AgentDetail({ row, id }: { row: LeaderboardRow; id: string }) {
         ].map(({ label, value }) => (
           <div
             key={label}
-            className="min-w-0 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-center"
+            className="min-w-0 rounded-lg border border-border/60 bg-background/80 px-2.5 py-2 text-center"
           >
-            <p className="text-base font-semibold tabular-nums">{value}</p>
-            <p className="truncate text-[11px] text-muted-foreground">{label}</p>
+            <p className="truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {label}
+            </p>
+            <p className="mt-0.5 text-base font-semibold tabular-nums">{value}</p>
           </div>
         ))}
       </div>
@@ -90,9 +88,10 @@ export function AgentDetail({ row, id }: { row: LeaderboardRow; id: string }) {
         <Link
           href={`/customer-activation/telemarketing/telemarketing-agent-report/${row.agent_id}`}
           aria-label={`View history for ${row.display_name}`}
-          className="shrink-0 text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          View history →
+          View history
+          <ArrowRight className="size-3" aria-hidden />
         </Link>
       </div>
     </div>
